@@ -23,7 +23,7 @@ const mod = (id) => fc.modules.get(id);
 const lc = (s) => String(s || '').toLowerCase();
 const shortName = (full) => String(full || '').replace(/\s*\([^)]*\)\s*$/, '');
 
-const TABS = [['rankings', N_('Rankings'), 'trophy'], ['replays', N_('Replays'), 'play'], ['events', N_('Events'), 'clock'], ['profile', N_('Profile'), 'user'], ['matchups', N_('Matchups'), 'note']];
+const TABS = [['rankings', N_('Rankings'), 'trophy'], ['replays', N_('Replays'), 'play'], ['events', N_('Events'), 'clock'], ['profile', N_('Profile'), 'user'], ['matchups', N_('Matchups'), 'note'], ['trials', N_('Trials'), 'target']];
 const FILTERS = [['all', N_('All')], ['mine', N_('Mine')], ['friends', N_('Friends')], ['top', N_('Top 100')]];
 
 /* --------------------------------------------------------------- pure parts */
@@ -335,6 +335,12 @@ function matchupsHtml() {
     return bar + (shown.length ? `<div class="ghMuGrid">${cards}</div>` : '') + add;
 }
 
+// 4.1: combo trials live in trial-community.js; the hub only gives them a tab
+function trialsHtml() {
+    const tc = mod('trial-community');
+    return tc && tc.hubHtml ? tc.hubHtml(view.rom) : fc.ui.empty({ icon: 'target', title: 'Combo trials are turned off', sub: 'Turn on Community combo trials in Settings → Plugins.' });
+}
+
 let shownKey = '';
 function render() {
     if (!page) return;
@@ -342,7 +348,7 @@ function render() {
     page.el.querySelectorAll('.ghTabs [data-tab]').forEach(t => t.classList.toggle('on', t.dataset.tab === view.tab));
     let inner = '';
     try {
-        inner = view.tab === 'replays' ? replaysHtml() : view.tab === 'events' ? eventsHtml() : view.tab === 'profile' ? profileHtml() : view.tab === 'matchups' ? matchupsHtml() : rankingsHtml();
+        inner = view.tab === 'replays' ? replaysHtml() : view.tab === 'events' ? eventsHtml() : view.tab === 'profile' ? profileHtml() : view.tab === 'matchups' ? matchupsHtml() : view.tab === 'trials' ? trialsHtml() : rankingsHtml();
     } catch (e) {
         fc.log.error('game hub ' + view.tab, e);
         inner = fc.ui.empty({ icon: 'warn', title: 'This tab couldn’t load', sub: e.message });
@@ -384,6 +390,7 @@ function onClick(e) {
     const t = e.target;
     const tab = t.closest('.ghTabs [data-tab]');
     if (tab) { showTab(tab.dataset.tab); return; }
+    if (view.tab === 'trials') { const tc = mod('trial-community'); if (tc && tc.hubClick && tc.hubClick(e, render)) return; }
     const sc = t.closest('[data-scout]');
     if (sc) { const s = mod('scout'); if (s && s.openCard) s.openCard(sc.dataset.scout, sc.getBoundingClientRect(), 'right'); return; }
     const muc = t.closest('[data-mu-char]');
@@ -422,6 +429,8 @@ function onClick(e) {
 }
 
 function onInput(e) {
+    const tc = view.tab === 'trials' ? mod('trial-community') : null;
+    if (tc && tc.hubInput && tc.hubInput(e, render)) return;
     if (e.target.classList.contains('ghMuSearch')) { mu.q = e.target.value; render(); }
     else if (e.target.classList.contains('ghSearch')) { rk.q = e.target.value; render(); }
 }
@@ -480,6 +489,22 @@ html.gh-on .channelToolbar .channelInfo .ghNative { display: none !important; }
 #ghHub .ghTabBtn:hover { background: var(--fc-hover); }
 #ghHub .ghTabBtn.on { background: var(--fc-accent); color: var(--fc-on-accent, #fff); }
 #ghHub .ghTab { max-width: 980px; margin: 0 auto; }
+/* 4.0: the game's art behind a taller header, the tabs as plates (the open one cut, in the accent),
+   the top three as skewed plates, rows square */
+html.l4 #ghHub .fc-page-h { height: 84px; }
+html.l4 #ghHub .fc-page-h::before { opacity: .34; filter: saturate(1.3) brightness(.8); }
+html.l4 #ghHub .fc-page-h::after { content: ''; position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none;
+    background: linear-gradient(90deg, var(--dc-bg3) 0%, rgba(12,15,21,.55) 55%, var(--dc-bg3) 100%); }
+html.l4 #ghHub .fc-page-h > * { z-index: 1; }
+html.l4 #ghHub .fc-page-h .tt { font-size: 30px; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+html.l4 #ghHub .ghTabBtn { border-radius: 3px; }
+html.l4 #ghHub .ghTabBtn.on { border-radius: 0; clip-path: var(--l4-cut-sm); color: var(--dc-on-accent, #14100a); }
+html.l4 #ghHub .ghCols { font: 400 12px/1 var(--l4-display); letter-spacing: .08em; text-transform: none; }
+html.l4 #ghHub .ghRow { border-radius: 3px; }
+html.l4 #ghHub .ghRow .pos { font: 400 18px/1 var(--l4-display); letter-spacing: .02em; }
+html.l4 #ghHub .ghRow .pos.top1, html.l4 #ghHub .ghRow .pos.top2, html.l4 #ghHub .ghRow .pos.top3 { border-radius: 0; transform: skewX(-10deg); width: 30px; font: 400 18px/26px var(--l4-display); }
+html.l4 #ghHub .ghSeg { border-radius: 4px; }
+html.l4 #ghHub .ghSeg span.on { color: var(--dc-on-accent, #14100a); }
 #ghHub .ghBar { display: flex; align-items: center; margin-bottom: 12px; }
 #ghHub .ghBar > * + * { margin-left: 8px; }
 #ghHub .ghSearch { width: 240px; height: 32px; }
@@ -607,8 +632,10 @@ function start(f) {
     fc.own(fc.ui.header.more({ id: 'hub-events', label: N_('Events'), icon: 'clock', order: 21, fn: hubAt('events'), show: inGame }));
     fc.own(fc.ui.header.more({ id: 'hub-profile', label: N_('Profile'), icon: 'user', order: 22, fn: hubAt('profile'), show: inGame }));
     fc.own(fc.ui.header.more({ id: 'hub-matchups', label: N_('Matchups'), icon: 'note', order: 23, fn: hubAt('matchups'), show: inGame }));
+    fc.own(fc.ui.header.more({ id: 'hub-trials', label: N_('Combo trials'), icon: 'target', order: 24, fn: hubAt('trials'), show: (ctx) => /^sfiii3/i.test((ctx && ctx.rom) || '') }));
     // a note changed (the editor sits above the page): its card shows it
     fc.on('notes:changed', () => { if (page && view.tab === 'matchups') render(); });
+    fc.on('trials:changed', () => { if (page && view.tab === 'trials') render(); });
     seenStore = fc.config('game-hub', { avatars: {} });
     seen = seenStore.data.avatars || (seenStore.data.avatars = {});
     fc.tick(rememberAvatars, 30000, { delay: 5000 });

@@ -261,7 +261,7 @@ function renderCard(card, name, data) {
     const banner = (pr && pr.bannerFor && pr.bannerFor(name)) || (oa && oa.cardBanner ? oa.cardBanner(name, playing || gameId() || '') : '') || fc.ui.cardBanner(playing || gameId() || '', fc.data.hashColor(name));
     const p = pr && pr.profile ? pr.profile(name) : null;
     const prof = pr && pr.profileHtml ? pr.profileHtml(name, { status: false }) : '';
-    card.innerHTML = fc.ui.cardHead({ name, banner, avatar: fc.ui.avatar(name, { size: 80, status: st.k, ring: 'var(--fc-s0)' }), marks, meta, status: p && p.s, close: true }) +
+    card.innerHTML = fc.ui.cardHead({ name, banner, avatar: fc.ui.avatar(name, { size: 80, status: st.k, ring: 'var(--fc-s0)' }), marks, meta, status: p && p.s, close: true, rank: (data && data.game && data.game.rank) || (info && info.rank) || 0 }) +
         `<div class="fcsc-body">
             <div class="fc-ch-sec">
                 ${prof}
@@ -487,6 +487,8 @@ const api = {
     closeCard,
     mention: (name) => fc.app.mention(name),
     scoutData: (name) => loadScout(name),
+    // 4.0: the 2x2 numbers for the match panel
+    sectionsHtml: (name, data) => sectionsHtml(name, data),
     recentOpponents,
     leaderboard: (g) => fc.api.leaderboard(g),
     knownFt,

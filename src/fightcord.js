@@ -54,6 +54,34 @@ const BUILTIN = [
 ];
 const APP_FROM = 900;
 
+// 4.0: one line under a section's title, saying what's in it
+const SECTION_HINTS = {
+    appearance: N_('The layout, your look, fonts and the window'), chat: N_('Messages, pictures, mentions and text styles'),
+    members: N_('The member list, player cards and your friends'), search: N_('The Discover tab: your games, live matches and rivals'),
+    challenges: N_('Scouting, challenge cards and challenge filters'), match: N_('VS and result screens, tonight’s sets, the emulator'),
+    music: N_('Background music and sounds'), rpc: N_('What Discord shows while you play'), goals: N_('What you’re working on, and how it’s going'),
+    voice: N_('Talking with your opponent'), lobbies: N_('Your private lobbies and direct messages'), streamer: N_('Hiding names and an overlay for OBS')
+};
+const is4 = () => { const l3 = fc.modules.get('layout3'); return !!(l3 && l3.is4 && l3.is4()); };
+
+// 4.0: the features list in groups (by file; anything not listed is an App one)
+const PLUGIN_GROUPS = [
+    [N_('Look'), ['discord-theme.js', 'branding.js', 'layout3.js', 'layout4.js', 'channel-banner.js', 'backgrounds.js', 'rank-icons.js', 'system-logos.js', 'login-screen.js', 'emu-skin.js', 'music.js']],
+    [N_('Chat'), ['chat-extras.js', 'translate.js', 'emoji.js', 'fontstyle.js', 'uploads.js', 'inbox.js', 'context-menu.js']],
+    [N_('Players & friends'), ['member-list.js', 'hover-cards.js', 'profile-card.js', 'notes.js', 'friends.js', 'presence.js', 'headcount.js', 'lobbies.js', 'voice.js']],
+    [N_('Matches'), ['scout.js', 'challenge-filters.js', 'find-match.js', 'discord-link.js', 'match-screens.js', 'challenge-card.js', 'goals.js']],
+    [N_('Stats & games'), ['stats.js', 'analytics.js', 'progress.js', 'game-hub.js', 'feed.js', 'events.js', 'welcome.js']]
+];
+const APP_GROUP = N_('App');
+// [[group label, [[file, label]...]]...] in PLUGIN_GROUPS' order, App last; empty groups left out (pure: the tests)
+function groupPlugins(list) {
+    const byFile = new Map(list.map(p => [p[0], p]));
+    const used = new Set();
+    const out = PLUGIN_GROUPS.map(([g, files]) => [g, files.filter(fl => byFile.has(fl)).map(fl => { used.add(fl); return byFile.get(fl); })]);
+    out.push([APP_GROUP, list.filter(p => !used.has(p[0]))]);
+    return out.filter(g => g[1].length);
+}
+
 const PLUGINS = [
     ['discord-theme.js', N_('Discord theme')], ['branding.js', N_('FightCord logo')], ['discover.js', N_('Search tab (Discover)')], ['chat-extras.js', N_('Chat extras')],
     ['translate.js', N_('Translator')], ['emoji.js', N_(':emoji: shortcodes')], ['fontstyle.js', N_('Chat font styles')],
@@ -61,13 +89,13 @@ const PLUGINS = [
     ['match-screens.js', N_('Match screens & session tracker')], ['stats.js', N_('Stats, head-to-head & share card')],
     ['analytics.js', N_('Match analytics')], ['progress.js', N_('Rank & ELO history')], ['goals.js', N_('Training goals')], ['feed.js', N_('Lobby feed')], ['welcome.js', N_('Welcome screen & tour')], ['events.js', N_('Event reminders')], ['friends.js', N_('Friends')], ['notes.js', N_('Player notes & tags')],
     ['challenge-card.js', N_('Challenge card')], ['channel-banner.js', N_('Channel banner')], ['hover-cards.js', N_('Member hover cards')],
-    ['profile-card.js', N_('Profile popout')], ['context-menu.js', N_('Right-click menu')], ['inbox.js', N_('Notification inbox')], ['backgrounds.js', N_('Animated backgrounds')], ['music.js', N_('Background music')], ['discord-rpc.js', N_('Discord status')], ['streamer.js', N_('Streamer mode & OBS overlay')], ['login-screen.js', N_('Login screen')], ['emu-skin.js', N_('Emulator overlay')], ['game-hub.js', N_('Game hub (Rankings, Replays, Events, Profile)')], ['presence.js', N_('Fightcord players (who has Fightcord)')], ['headcount.js', N_('Fightcord player count')], ['rank-icons.js', N_('Rank icons')], ['system-logos.js', N_('System logos')], ['voice.js', N_('Voice chat with opponents')], ['lobbies.js', N_('Private lobbies')], ['uploads.js', N_('Pictures in chat')], ['layout3.js', N_('Fightcord 3.0 layout')],
+    ['profile-card.js', N_('Profile popout')], ['context-menu.js', N_('Right-click menu')], ['inbox.js', N_('Notification inbox')], ['backgrounds.js', N_('Animated backgrounds')], ['music.js', N_('Background music')], ['discord-rpc.js', N_('Discord status')], ['streamer.js', N_('Streamer mode & OBS overlay')], ['login-screen.js', N_('Login screen')], ['emu-skin.js', N_('Emulator overlay')], ['game-hub.js', N_('Game hub (Rankings, Replays, Events, Profile)')], ['presence.js', N_('Fightcord players (who has Fightcord)')], ['headcount.js', N_('Fightcord player count')], ['rank-icons.js', N_('Rank icons')], ['system-logos.js', N_('System logos')], ['voice.js', N_('Voice chat with opponents')], ['lobbies.js', N_('Private lobbies')], ['uploads.js', N_('Pictures in chat')], ['layout3.js', N_('Fightcord layout (title bar, your panel)')], ['layout4.js', N_('Match panel (4.0 layout)')], ['switcher.js', N_('Quick switcher & shortcuts')],
     ['snapshot.js', N_('Snapshot tool (dev)')]
 ];
 
 // one click sets which modules run (applies after a restart)
 const PROFILES = {
-    lite: { label: 'Lite', icon: 'bolt', desc: 'The Discord look and the essentials. Lightest on your PC.',
+    lite: { label: 'Lite', icon: 'bolt', desc: 'Fightcord’s look and the essentials. Lightest on your PC.',
         off: ['backgrounds.js', 'music.js', 'feed.js', 'inbox.js', 'context-menu.js', 'hover-cards.js', 'profile-card.js', 'channel-banner.js', 'challenge-filters.js', 'translate.js', 'fontstyle.js', 'snapshot.js'] },
     full: { label: 'Full', icon: 'star', desc: 'Everything Fightcord has.', off: ['snapshot.js'] },
     competitive: { label: 'Competitive', icon: 'target', desc: 'Scouting, filters, stats and match screens — no music or moving background.',
@@ -226,19 +254,25 @@ function paneHtml(id) {
         const prof = currentProfile();
         const running = fc.modules.list().filter(x => x.state === 'running').length;
         return `<h2>${ET('My Fightcord')}</h2>
-            ${hero(ET('{n} features on', { n: running }) + (fc.safeMode ? ' <em class="fcordSafe">' + ET('SAFE MODE') + '</em>' : ''))}
-            ${headcountHtml()}
+            <div class="fcordTop">${hero(ET('{n} features on', { n: running }) + (fc.safeMode ? ' <em class="fcordSafe">' + ET('SAFE MODE') + '</em>' : ''))}
+            ${headcountHtml()}</div>
             <div class="fc-set">${toggle(ET('Fightcord on'), ET('Off = plain Fightcade after a restart'), !m.disabled, 'data-man="disabled"')}
             ${toggle(ET('Startup splash screen'), ET('The FightCord logo while Fightcade logs in'), m.splash !== false, 'data-man="splash"')}</div>
             <h3>${ET('Profile')} <small>${ET('Which features run. Changes apply after a restart.')}</small></h3>
             <div class="fcordProfiles">${Object.keys(PROFILES).map(k => `<div class="fcordProfile${prof === k ? ' on' : ''}" data-profile="${k}">
                 ${fc.ui.icon(PROFILES[k].icon)}<b>${ET(PROFILES[k].label)}</b><span>${ET(PROFILES[k].desc)}</span></div>`).join('')}</div>
             <h3>${ET('Features')} <small>${prof ? ET('Set by the {name} profile', { name: T(PROFILES[prof].label) }) : ET('Your own mix')}</small></h3>
-            <div class="fc-set">${PLUGINS.filter(([f]) => fs.existsSync(path.join(DIR, f))).map(([f, label]) => {
-                const mod = fc.modules.list().find(x => x.file === f);
-                const why = mod && mod.state === 'failed' ? ' — ' + T('couldn’t start: {error}', { error: (mod.error || '').split('\n')[0] }) : '';
-                return toggle(ET(label) + (why ? ' <em class="bad">' + E(why) + '</em>' : ''), '', !off.has(f), `data-plugin="${E(f)}" title="${E(f)}"`);
-            }).join('')}</div>
+            ${(() => {
+                const here = PLUGINS.filter(([f]) => fs.existsSync(path.join(DIR, f)));
+                const row = ([f, label]) => {
+                    const mod = fc.modules.list().find(x => x.file === f);
+                    const why = mod && mod.state === 'failed' ? ' — ' + T('couldn’t start: {error}', { error: (mod.error || '').split('\n')[0] }) : '';
+                    return toggle(ET(label) + (why ? ' <em class="bad">' + E(why) + '</em>' : ''), '', !off.has(f), `data-plugin="${E(f)}" title="${E(f)}"`);
+                };
+                // (4.0: in groups; 3.0 and Classic keep the one list)
+                return is4() ? groupPlugins(here).map(([g, list]) => `<h4 class="fcordGrp">${ET(g)}</h4><div class="fc-set">${list.map(row).join('')}</div>`).join('')
+                    : `<div class="fc-set">${here.map(row).join('')}</div>`;
+            })()}
             <div class="fcordBtns">${fc.ui.btn('Restart Fightcade', { kind: 'sec', icon: 'refresh', act: 'restart' })}<span class="fcordNote" data-note="restart"></span></div>`;
     }
     if (id === 'rpc') {
@@ -294,7 +328,10 @@ function paneHtml(id) {
             <p class="lead small">${ET('Settings, match history and sounds are kept in the Fightcord folder. The installer keeps your previous setup in fightcord-backup next to it; FightcordSetup.exe → Uninstall can put it back.')}</p>`;
     }
     const sec = fc.settings.sections().find(s => s.id === id);
-    return `<h2>${ET(sec ? sec.label : id)}</h2>`;
+    if (!is4()) return `<h2>${ET(sec ? sec.label : id)}</h2>`;
+    const n = fc.settings.changed().filter(c => c.section === id).length;
+    return `<h2>${ET(sec ? sec.label : id)}</h2>` + (SECTION_HINTS[id] || n ? `<div class="fcordSub">${SECTION_HINTS[id] ? `<span>${ET(SECTION_HINTS[id])}</span>` : ''}` +
+        (n ? `<span class="fcordChgN" data-go="changed">${E(T.plural ? T.plural(n, 'You changed {n} setting here', 'You changed {n} settings here') : fc.t.plural(n, 'You changed {n} setting here', 'You changed {n} settings here'))}</span>` : '') + '</div>' : '');
 }
 
 function diagnosticsHtml() {
@@ -342,7 +379,7 @@ function ensureModal() {
     m.addEventListener('mousedown', (e) => { e.stopPropagation(); downOnShade = e.target === m; });
     const search = m.querySelector('.fcordSearch input');
     search.addEventListener('input', () => runSearch(search.value));
-    search.addEventListener('keydown', (e) => e.stopPropagation(), true);
+    search.addEventListener('keydown', (e) => { e.stopPropagation(); onSearchKey(e); }, true);
     document.body.appendChild(m);
     syncNav(m);
     return m;
@@ -456,7 +493,10 @@ function runSearch(q) {
         const head = pane.querySelector('.fcordHead');
         if (head && !head.innerHTML) head.innerHTML = paneHtml(s.id);
         pane.querySelectorAll('.fc-field, .fc-set-title, h2, h3, .fcordProfile').forEach(el => {
-            const text = el.textContent.replace(/\s+/g, ' ').trim();
+            // (without the block's Reset button / New pill: "ResetLayout" read as one word)
+            const c = el.cloneNode(true);
+            c.querySelectorAll('.fc-btn, button, .fc-new, .fc-pill').forEach(x => x.remove());
+            const text = c.textContent.replace(/\s+/g, ' ').trim();
             const low = (text + ' ' + T(s.label) + ' ' + s.label).toLowerCase();
             if (text && words.every(w => low.indexOf(w) >= 0)) hits.push({ s, el, text });
         });
@@ -469,6 +509,23 @@ function runSearch(q) {
         : fc.ui.empty({ icon: 'search', title: T('No settings match “{q}”', { q }) }));
 }
 
+// ↑ / ↓ move through the results, Enter goes there
+function onSearchKey(e) {
+    const res = document.querySelector('#fcordModal .fcordResults');
+    if (!res || !res.classList.contains('on') || !res.__hits || !res.__hits.length) return;
+    const rows = [...res.querySelectorAll('.fcordHit')];
+    let i = rows.findIndex(r => r.classList.contains('sel'));
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        i = i < 0 ? (e.key === 'ArrowDown' ? 0 : rows.length - 1) : (i + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+        rows.forEach((r, j) => r.classList.toggle('sel', j === i));
+        rows[i].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+        e.preventDefault();
+        goToHit(res.__hits[+(rows[i < 0 ? 0 : i].dataset.hit)]);
+    }
+}
+
 function goToHit(h) {
     show(h.s.id);
     setTimeout(() => {
@@ -477,6 +534,17 @@ function goToHit(h) {
         h.el.classList.add('fcordFlash');
         setTimeout(() => h.el.classList.remove('fcordFlash'), 1400);
     }, 30);
+}
+
+// open a section at the block (or setting) that says this, and flash it
+function openAt(sec, text) {
+    open(sec);
+    const want = String(text || '').trim().toLowerCase();
+    if (!want) return;
+    const pane = ensureModal().querySelector('.fcordPane[data-sec="' + sec + '"]');
+    if (!pane) return;
+    const el = [...pane.querySelectorAll('.fc-set-title, .fc-field')].find(x => x.textContent.replace(/\s+/g, ' ').trim().toLowerCase().indexOf(want) >= 0);
+    if (el) goToHit({ s: { id: sec }, el });
 }
 
 /* ------------------------------------------------------------------ actions */
@@ -822,6 +890,41 @@ html.l3-tb #fcordModal { top: 32px; }
 .fcordOpenBlock b { display: block; font-size: 15px; }
 .fcordOpenBlock span { font-size: 12px; opacity: .7; }
 .fcordOpenBlock .fc-btn { margin-left: 12px; }
+/* ============ 4.0: settings in the match panel's family (moved here from layout4.js) ============ */
+html.l4 #fcordModal .fcordWin { border-radius: 8px; box-shadow: inset 0 2px 0 var(--fc-accent), var(--fc-elev-3); }
+html.l4 #fcordModal h2 { font: 400 32px/1.1 var(--l4-display); letter-spacing: .02em; }
+html.l4 #fcordModal .fcordSide .item { border-radius: 4px; }
+html.l4 #fcordModal .fcordSide .item.on { box-shadow: inset 3px 0 0 var(--fc-accent); }
+html.l4 #fcordModal .fcordSide .item.on .fc-ic { color: var(--fc-accent); opacity: 1; }
+html.l4 #fcordModal .fcordSearch input { border-radius: 4px; }
+html.l4 #fcordModal .fcordHero { border-radius: 0; clip-path: var(--l4-cut); background: linear-gradient(120deg, var(--fc-accent-soft), transparent 70%), var(--fc-s2); }
+html.l4 #fcordModal .fcordHero .logo { border-radius: 4px; background: var(--fc-accent); color: var(--dc-on-accent, #11100c); box-shadow: none; transform: skewX(-8deg); }
+html.l4 #fcordModal .fcordHero b { font: 400 24px/1.1 var(--l4-display); letter-spacing: .02em; }
+html.l4 #fcordModal .fcordProfile { border-radius: 4px; }
+html.l4 #fcordModal .fcordProfile.on { background: var(--fc-s4); box-shadow: inset 0 0 0 2px var(--fc-accent); }
+html.l4 #fcordModal .fcordPane > .fcBlock, html.l4 #fcordModal .fcordHead > .fc-set, html.l4 #fcordModal .fcordCount .fc-tile { border-radius: 5px; box-shadow: inset 0 0 0 1px var(--fc-divider); }
+html.l4 #fcordModal .fcordClose .fc-ic { border-radius: 4px; }
+/* the hero and the player count in one row; section hints; feature groups; the search's chosen row */
+html.l4 #fcordModal .fcordTop { display: flex; align-items: stretch; margin-bottom: 18px; }
+html.l4 #fcordModal .fcordTop > .fcordHero { flex: 1 1 0; min-width: 0; margin: 0; }
+html.l4 #fcordModal .fcordTop > .fcordCount { flex: 1.4 1 0; min-width: 0; margin: 0 0 0 12px; }
+html.l4 #fcordModal .fcordTop > .fcordCount .fchcTiles { height: 100%; }
+html.l4 #fcordModal .fcordTop > .fcordCount .fchcNote { display: none; }
+html.l4 #fcordModal h2 { margin-bottom: 6px; }
+html.l4 #fcordModal .fcordSub { display: flex; flex-wrap: wrap; align-items: center; margin: 0 0 20px; font-size: var(--fc-fs-md); color: var(--fc-muted); }
+html.l4 #fcordModal .fcordSub > span { margin-right: 14px; }
+html.l4 #fcordModal .fcordChgN { padding: 0 8px; border-radius: 2px; font-size: var(--fc-fs-sm); font-weight: 600; line-height: 20px; cursor: pointer; color: var(--fc-head); background: var(--fc-accent-soft); box-shadow: inset 2px 0 0 var(--fc-accent); }
+html.l4 #fcordModal .fcordChgN:hover { background: var(--fc-tint-3); }
+html.l4 #fcordModal h3 { position: relative; padding-left: 12px; font: 400 20px/1.2 var(--l4-display); letter-spacing: .03em; }
+html.l4 #fcordModal h3::before { content: ''; position: absolute; left: 0; top: 3px; height: 18px; width: 4px; background: var(--fc-accent); transform: skewX(-12deg); }
+html.l4 #fcordModal h3 small { font-family: var(--fc-font); letter-spacing: 0; }
+html.l4 #fcordModal .fcordGrp { margin: 16px 0 6px; font: 400 15px/1.2 var(--l4-display); letter-spacing: .05em; color: var(--fc-muted); }
+html.l4 #fcordModal .fcordSide .sec { font: 400 14px/1.2 var(--l4-display); letter-spacing: .05em; text-transform: none; }
+html.l4 #fcordModal .fc-set-title { font-family: var(--l4-display); font-weight: 400; font-size: 17px; letter-spacing: .03em; }
+html.l4 #fcordModal .fcordHit { border-radius: 3px; }
+html.l4 #fcordModal .fcordHit.sel { background: var(--fc-s4); box-shadow: inset 3px 0 0 var(--fc-accent); }
+html.l4 #fcordModal .fcordPane > .fcBlock { padding-top: 14px; }
+#fcordModal .fcordHit.sel { background: var(--fc-s4); }
 `;
 
 /* ------------------------------------------------------------------- module */
@@ -899,10 +1002,13 @@ const api = {
     _refreshUpdateButton: () => refreshUpdateButton(),
     _checkUpdates: (m) => checkUpdates(m),
     _state: () => state,
-    _search: (q) => runSearch(q)
+    _search: (q) => runSearch(q),
+    // 4.0: a section, scrolled to the block / setting whose text has this in it (the quick switcher)
+    openAt: (sec, text) => openAt(sec, text)
 };
 
 // (the tests)
 module.exports._setup = { setupPayload, encodeSetup, decodeSetup, setupDiff, setupSafe, SETUP_IDS };
+module.exports._groups = { groupPlugins, PLUGIN_GROUPS, PLUGINS };
 module.exports = Object.assign(module.exports, { id: 'fightcord', name: 'Fightcord settings & updates', essential: true, start });
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));

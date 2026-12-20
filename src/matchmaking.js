@@ -718,6 +718,8 @@ const api = {
     stripHtml: (ctx) => stripHtml(ctx),
     click: (act, el, ctx) => click(act, el, ctx),
     queued: () => !!(mm && mm.queue),
+    // 4.0: { ch, mode, ft, since } while you're queued, else null (the match panel's timer)
+    queue: () => (mm && mm.queue ? Object.assign({}, mm.queue) : null),
     cancel: () => cancel('cancel'),
     // for the dev harness: a match found with someone, without the relay
     _demo: (name, o) => {

@@ -130,7 +130,9 @@ function cardHtml(r, set, row) {
     const cs = ms && ms.challengeState ? ms.challengeState(r.opp, chanOf(row)) : null;
     const notes = [];
     if (r.quit) notes.push(`<span class="warn">${fc.ui.ic('warn')}${E(T('Not finished: unfinished ranked sets can lower your rank'))}</span>`);
-    if (r.elo) notes.push(`<span>${E(T('Your ELO: {elo}', { elo: r.elo.to.toLocaleString() }))}</span>`);
+    // (4.0 shows how much it moved too)
+    const dElo = r.elo && r.elo.from ? r.elo.to - r.elo.from : 0;
+    if (r.elo) notes.push(`<span>${E(T('Your ELO: {elo}', { elo: r.elo.to.toLocaleString() }))}${dElo ? `<em class="fcrcDelta ${dElo > 0 ? 'up' : 'down'}">${dElo > 0 ? '+' : '−'}${Math.abs(dElo)}</em>` : ''}</span>`);
     const art = rom ? `url(&quot;${E(fc.data.artUrl(rom, 'https://web.fightcade.com/'))}&quot;)` : 'none';
     return `<div class="fcrc ${outcome || 'none'}" style="--fcrc-art:${art}">` +
         `<div class="fcrcTop"><span class="fcrcPill${r.ranked ? ' ranked' : ''}">${E(pill)}</span>${game ? `<span class="fcrcGame">${E(game)}</span>` : ''}</div>` +
@@ -270,6 +272,31 @@ html .chatContent .messageWrapper.endgame.fcrc-on { padding: 4px 16px 4px 72px !
 .fcrcNotes .fc-ic { width: 13px; height: 13px; margin-right: 5px; }
 .fcrcBtns { position: relative; display: flex; flex-wrap: wrap; padding: 10px 14px 12px; }
 .fcrcBtns .fc-btn { margin-right: 8px; }
+.fcrcDelta { display: none; }
+/* 4.0: a plate, not a rounded card. The result's colour as a hard edge (gold win, red loss), the score and the
+   names in the display font, WIN / LOSS as skewed plates */
+html.l4 .fcrc { --fcrc-glow: var(--dc-faint, #5c6370); border-radius: 0; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 12px), calc(100% - 12px) 100%, 0 100%);
+    background: linear-gradient(90deg, var(--dc-bg3) 0%, rgba(12,15,21,.9) 50%, var(--dc-bg3) 100%), var(--fcrc-art) center 30%/cover, var(--dc-bg3);
+    box-shadow: inset 4px 0 0 var(--fcrc-glow), inset 0 0 0 1px var(--dc-divider); }
+html.l4 .fcrc.won { --fcrc-glow: var(--fc-accent); }
+html.l4 .fcrc.lost { --fcrc-glow: #ff3d5a; }
+html.l4 .fcrc::before { opacity: .1; }
+html.l4 .fcrcPill { border-radius: 0; transform: skewX(-10deg); font: 400 12px/16px var(--l4-display); letter-spacing: .08em; text-transform: none; }
+html.l4 .fcrcPill.ranked { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); }
+html.l4 .fcrcGame { color: var(--dc-muted); }
+html.l4 .fcrcFace { border-radius: 4px; }
+html.l4 .fcrcName { font: 400 19px/22px var(--l4-display); letter-spacing: .02em; }
+html.l4 .fcrcRes { border-radius: 0; transform: skewX(-10deg); padding: 0 7px; font: 400 12px/16px var(--l4-display); letter-spacing: .08em; text-transform: none; }
+html.l4 .fcrcRes.won { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); }
+html.l4 .fcrcRes.lost { background: #ff3d5a; color: #fff; }
+html.l4 .fcrcScore { font: 400 46px/1 var(--l4-display); color: var(--dc-faint, rgba(255,255,255,.4)); }
+html.l4 .fcrcScore b.hi { color: var(--dc-head, #fff); text-shadow: none; }
+html.l4 .fcrc.won .fcrcScore b.hi { color: var(--fc-accent); }
+html.l4 .fcrcScore i { color: var(--dc-faint, rgba(255,255,255,.3)); }
+html.l4 .fcrcDelta { display: inline; margin-left: 6px; font-style: normal; font-weight: 700; }
+html.l4 .fcrcDelta.up { color: var(--fc-success); }
+html.l4 .fcrcDelta.down { color: #ff3d5a; }
+html.l4 .fcrcNotes { color: var(--dc-muted); }
 `;
 
 function start(f) {

@@ -121,7 +121,9 @@ function check() {
             fc.emit('goal:done', { goal: g, period: key });
             if (cfg.notify) {
                 fc.ui.toast(T('Goal done: {goal}', { goal: r.text + ' ' + T(SCOPES[g.scope]) }), { icon: 'trophy', kind: 'success', ms: 8000, sub: r.detail });
-                fc.sound.play('success');
+                // 3.17: your 3rd Strike's goal sound (own-art.js) or your own goal.wav, else Fightcord's
+                const ms = fc.modules.get('match-screens');
+                if (!(ms && ms.playSound && ms.playSound('goal'))) fc.sound.play('success');
             }
         }
     });
@@ -235,6 +237,7 @@ function summaryHtml() {
 let pop = null;
 function togglePop(anchor) {
     if (pop) { pop.close(); return; }
+    if (anchor && anchor.getBoundingClientRect && !anchor.offsetWidth) { const l4 = fc.modules.get('layout4'); anchor = (l4 && l4.anchor && l4.anchor('goals')) || anchor; }
     const box = document.createElement('div');
     box.className = 'fcglPop';
     const o = overall();
@@ -246,7 +249,7 @@ function togglePop(anchor) {
         const st = fc.modules.get('fightcord');
         if (st && st.open) st.open('goals');
     });
-    const me = pop = fc.ui.popover(anchor, box, { width: 320, cls: 'fc-pop-card', onClose: () => { if (pop === me) pop = null; } });
+    const me = pop = fc.ui.popover(anchor, box, { width: 320, side: anchor && anchor.closest && anchor.closest('#l4Match') ? 'left' : 'bottom', cls: 'fc-pop-card', onClose: () => { if (pop === me) pop = null; } });
 }
 
 /* ----------------------------------------------------------------- settings */
@@ -422,6 +425,9 @@ const api = {
     evaluate: (g, sets, at, cl) => evaluate(g, sets, at, cl),
     results: () => results(),
     summaryHtml: () => summaryHtml(),
+    // 4.0: the bars + n/total for the match panel, and the goals pop from anywhere
+    hudHtml: () => hudHtml(),
+    openPop: (anchor) => togglePop(anchor),
     add: (g) => addGoal(g),
     wantsFight: () => wantsFight(),
     _check: () => check(),

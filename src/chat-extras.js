@@ -1017,6 +1017,30 @@ html.fcx-syscards body .chatContent .messageWrapper.endgame.fcx-won .endgameMess
 html.fcx-syscards body .chatContent .messageWrapper.endgame.fcx-lost .endgameMessageWrapper {
     border-left-color: var(--fc-danger) !important; background: linear-gradient(90deg, rgba(242,63,67,.12), transparent 70%), var(--fc-input) !important; }
 
+/* ---- 4.0: the chat in the match-panel family ---- */
+/* mentions: the accent's edge and tint; date dividers in the display font; hovered messages square */
+html.l4 body .chatContent .messageWrapper.chat .message.chat .line.fcx-mention,
+html.l4 body .chatContent .messageWrapper.chat .message.chat.fcx-mention-head > header { background: var(--fc-accent-soft) !important; box-shadow: inset 3px 0 0 var(--fc-accent) !important; }
+html.l4 body .chatContent .messageWrapper.chat .message.chat:hover { border-radius: 3px !important; }
+html.l4 body .chatContent .messageWrapper.fcx-gap > .message::before { font: 400 13px/14px var(--l4-display) !important; letter-spacing: .06em !important; color: var(--dc-muted) !important; }
+/* the challenge lines: plates with an edge (accepted green, declined / errors red, yours in the accent) */
+html.l4.fcx-syscards body .chatContent .messageWrapper.requestChallenge .wrapUpWrapper,
+html.l4.fcx-syscards body .chatContent .messageWrapper.challengeRequested .challengeWrapper .title,
+html.l4.fcx-syscards body .chatContent .messageWrapper.challengeError .message { border-radius: 2px !important; height: 26px !important; line-height: 26px !important; padding: 0 12px 0 10px !important; }
+html.l4.fcx-syscards body .chatContent .messageWrapper.requestChallenge .wrapUpWrapper.accepted { box-shadow: inset 3px 0 0 var(--fc-success) !important; }
+html.l4.fcx-syscards body .chatContent .messageWrapper.requestChallenge .wrapUpWrapper.declined,
+html.l4.fcx-syscards body .chatContent .messageWrapper.challengeError .message { box-shadow: inset 3px 0 0 var(--fc-danger) !important; }
+html.l4.fcx-syscards body .chatContent .messageWrapper.challengeRequested .challengeWrapper .title { box-shadow: inset 3px 0 0 var(--fc-accent) !important; }
+html.l4.dc-layout body .chatContent .message .challengeWrapper .challengeContent .userInfo .name { font: 400 20px/1.2 var(--l4-display) !important; letter-spacing: .02em !important; }
+html.l4.dc-layout body .chatContent .messageWrapper .accept-challenge { border-radius: 0 !important; clip-path: var(--l4-cut-sm); background: var(--fc-accent) !important; color: var(--dc-on-accent, #14100a) !important; font-weight: 700 !important; }
+html.l4.dc-layout body .chatContent .messageWrapper .accept-challenge:hover { filter: brightness(1.08) !important; }
+html.l4.dc-layout body .chatContent .messageWrapper .decline-challenge, html.l4.dc-layout body .chatContent .messageWrapper .cancel-challenge,
+html.l4.dc-layout body .chatContent .messageWrapper .rank-option { border-radius: 3px !important; }
+html.l4.dc-layout body .chatContent .messageWrapper.dc-live:not(.chat):not(.motd) { background: var(--fc-accent-soft) !important; box-shadow: inset 3px 0 0 var(--fc-accent) !important; }
+/* results without a result card: the accent for a win */
+html.l4.fcx-syscards body .chatContent .messageWrapper.endgame.fcx-won .endgameMessageWrapper { border-left-color: var(--fc-accent) !important; background: linear-gradient(90deg, var(--fc-accent-soft), transparent 70%), var(--dc-bg3) !important; border-radius: 0 !important; }
+html.l4.fcx-syscards body .chatContent .messageWrapper.endgame.fcx-lost .endgameMessageWrapper { border-radius: 0 !important; }
+
 html body .chatContent .messageWrapper.fcx-new-first { position: relative !important; margin-top: 26px !important; }
 html body .chatContent .messageWrapper.fcx-new-first::after {
     content: 'NEW' !important; position: absolute !important; top: -16px !important; left: 16px !important; right: 16px !important;

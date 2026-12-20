@@ -70,8 +70,17 @@ function cardHtml(name, chanHint) {
     const marks = (isFr ? '<span class="hcStar" title="' + E(T('Friend')) + '">' + fc.ui.ic('star', 'fill') + '</span>' : '') + (pr && pr.mark ? pr.mark(name) : '');
     const meta = fc.ui.flag(cc) + (rank ? fc.ui.tag(rank) : '') +
         '<span>' + [E((u && u.country && (u.country.full_name || String(u.country.iso_code || '').toUpperCase())) || ''), conn ? fc.fmt.connHtml(fc.app.userInfo(name)) : ''].filter(Boolean).join(' · ') + '</span>';
-    const vsLine = !playLine && vs && (vs.w || vs.l || vs.played)
-        ? `<div class="hcVs"><span>${E(T('You vs {name}', { name }))}</span><b class="${vs.w > vs.l ? 'up' : vs.w < vs.l ? 'down' : ''}">${vs.w}–${vs.l}</b>${vs.played ? `<small>${E(T('{n} sets', { n: vs.played }))}</small>` : ''}</div>` : '';
+    // 4.0: ELO and your record as two stat boxes (the plate on the card has the rank)
+    const l3 = mod('layout3'), four = !!(l3 && l3.is4 && l3.is4());
+    const rankNum = (u && u.channelRank && u.channelRank[chan]) || 0;
+    const chRom = (fc.app.channel(chan) || {}).gameid || '';
+    const elo = four && !isMe ? fc.data.eloFor(name, rankNum, chRom && fc.api.cachedBoard ? fc.api.cachedBoard(chRom) : null, fc.elo && fc.elo.value ? fc.elo.value(name, chRom) : null) : null;
+    const statRow = four && !isMe && !playLine ? fc.ui.stats([
+        elo ? { label: 'ELO', value: E(fc.data.fmtElo(elo)) + (elo.est ? ` <em>${E(T('est.'))}</em>` : '') } : { label: 'Rank', value: rank ? fc.ui.tag(rank) : E(T('Unranked')) },
+        vs && (vs.w || vs.l) ? { label: 'Vs you', value: vs.w + '–' + vs.l, tone: vs.w > vs.l ? 'up' : vs.w < vs.l ? 'down' : '', sub: vs.played ? E(T('{n} sets', { n: vs.played })) : '' }
+            : { label: 'Vs you', value: E(T('first time')) }]) : '';
+    const vsLine = statRow || (!playLine && vs && (vs.w || vs.l || vs.played)
+        ? `<div class="hcVs"><span>${E(T('You vs {name}', { name }))}</span><b class="${vs.w > vs.l ? 'up' : vs.w < vs.l ? 'down' : ''}">${vs.w}–${vs.l}</b>${vs.played ? `<small>${E(T('{n} sets', { n: vs.played }))}</small>` : ''}</div>` : '');
     // 3.2: the game they're in (or this channel's) as the banner, their status in a bubble
     const ch = fc.app.channel(playing ? playing.channelId : chan);
     const oa = mod('own-art'), rom = (playing && playing.gameId) || (ch && ch.gameid) || '';
@@ -79,7 +88,7 @@ function cardHtml(name, chanHint) {
     const p = pr && pr.profile ? pr.profile(name) : null;
     const prof = pr && pr.profileHtml ? pr.profileHtml(name, { about: false, status: false }) : '';
     const inner = prof + playLine + vsLine + (notes ? `<div class="hcNotes">${notes}</div>` : '');
-    return fc.ui.cardHead({ name, banner, avatar: fc.ui.avatar(name, { size: 80, status: status === 'live' ? 'playing' : status, ring: 'var(--fc-s0)' }), marks, meta, status: p && p.s }) +
+    return fc.ui.cardHead({ name, banner, avatar: fc.ui.avatar(name, { size: 80, status: status === 'live' ? 'playing' : status, ring: 'var(--fc-s0)' }), marks, meta, status: p && p.s, rank: rankNum }) +
         `<div class="hcBody">
             ${inner ? `<div class="fc-ch-sec">${inner}</div>` : ''}
             ${isMe ? '' : `<div class="hcBtns">

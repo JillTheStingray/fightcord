@@ -106,6 +106,7 @@ function ensureSoundDir() {
                 '  win.wav   - YOU WON!',
                 '  lose.wav  - YOU LOST!',
                 '  draw.wav  - DRAW',
+                '  goal.wav  - when you reach one of your goals',
                 '.mp3 and .ogg work too. Missing file = no sound. Changes apply on the next screen.',
                 '',
                 'Preview in Fightcade chat with /vs test, /vs win, /vs lose, /vs draw (never sent).'
@@ -133,14 +134,16 @@ function soundUrl(kind) {
     return null;
 }
 
+// -> false when there's no file for it (goal: the caller plays its own sound then)
 function play(kind) {
     try {
         const url = soundUrl(kind);
-        if (!url) return;
+        if (!url) return false;
         const a = new Audio(url);
         a.volume = Math.max(0, Math.min(1, +cfg.volume || 0));
         a.play().catch(e => fc.log('sound', kind, e.message));
-    } catch (e) { fc.log('sound', kind, e.message); }
+        return true;
+    } catch (e) { fc.log('sound', kind, e.message); return false; }
 }
 
 /* ------------------------------------------------------------------ overlay */
@@ -709,6 +712,7 @@ function closeSessionCard() { if (sessionPop) sessionPop.close(); }
 
 function toggleSessionCard(anchor) {
     if (sessionPop) { closeSessionCard(); return; }
+    if (anchor && anchor.getBoundingClientRect && !anchor.offsetWidth) { const l4 = fc.modules.get('layout4'); anchor = (l4 && l4.anchor && l4.anchor('session')) || anchor; }
     const sets = sessionSets().slice().reverse();
     const r = recordOf(sets);
     const st = streakOf(sessionSets());
@@ -745,7 +749,7 @@ function toggleSessionCard(anchor) {
         else if (act === 'all' && stats && stats.open) stats.open();
         else if (act === 'clear') { cfg.sessionClearedAt = Date.now(); store.save(); refreshSessionPill(); }
     });
-    const me = sessionPop = fc.ui.popover(anchor, box, { cls: 'fcmsPop fc-pop-card', width: 340, onClose: () => { if (sessionPop === me) sessionPop = null; } });
+    const me = sessionPop = fc.ui.popover(anchor, box, { cls: 'fcmsPop fc-pop-card', width: 340, side: anchor && anchor.closest && anchor.closest('#l4Match') ? 'left' : 'bottom', onClose: () => { if (sessionPop === me) sessionPop = null; } });
 }
 
 // the night at a glance (2.15): a line of your wins minus losses, the best win and the toughest opponent
@@ -1536,6 +1540,11 @@ const api = {
     picksOf, tapeOf, modeOf, calloutsOf,
     // matchmaking (and others) say how a set came about, for the VS banner
     hint: (opp, o) => hint(opp, o),
+    // 3.17: a sound from the match-screens folder or your 3rd Strike files (goal); false when there's none
+    playSound: (kind) => play(kind),
+    // 4.0: tonight's sets for the match panel, and the Tonight card from anywhere
+    session: () => sessionSets(),
+    openSession: (anchor) => toggleSessionCard(anchor),
     _quarkResult: (...a) => quarkResult(...a),
     _poll: () => poll(),
     _vsOnce: (n) => vsOnce(n),

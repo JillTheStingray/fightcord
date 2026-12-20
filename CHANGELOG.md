@@ -1,5 +1,47 @@
 # Changelog
 
+## 4.0.0
+
+- **A new layout: a match panel beside the chat.** Every game channel now has a panel on the right with what you
+  came for: you (your rank in big, your ELO, and tonight's sets as a bar that fills in gold with each win), Find a
+  match as one big button (with the queue timer and Cancel while matchmaking searches), three good opponents who are
+  free right now, your goals, the live matches in the channel with Watch, and a scout card. The scout card shows
+  your last opponent, switches to whoever challenges you, and to anyone you rest the mouse on in the member list.
+  In a window narrower than 1280 px the panel folds to a strip of icons and opens over the chat; its arrow folds it
+  by hand too. The member list sits on the left in this layout.
+- **After a set, the result on top of the panel:** win or loss, the score, both characters, how much your ELO moved,
+  and what to do next: Rematch (same FT, same channel), a note on their character or on them, your goals. It stays
+  until your next set starts, you dismiss it, or 10 minutes pass, and the newest segment of tonight's bar lights up.
+- **Ctrl+K finds anything:** one box for your games, players (this channel first, then friends), direct messages,
+  lobbies, every setting and things to do (Find a match, Tonight's sets, your goals, stats). A player has Message
+  and Challenge right there (Tab). An empty box shows what you picked last.
+- **Keyboard shortcuts:** Alt+↑ / Alt+↓ for the previous / next game, Ctrl+Shift+M for Find a match, Ctrl+Shift+P to
+  fold the match panel. Ctrl+/ (or ? when you're not typing) lists every shortcut, the older ones too.
+- **The game in the member list:** a card at the top of the member list with the game's art and name, who's online,
+  the live matches, your rank and record there, and your friends in the channel. The banner over the chat is a slim
+  bar now.
+- **Fightcord's own look instead of a Discord copy:** sharper panels with cut corners, the broadcast font from the
+  match screens for the channel name, headings and big numbers. The member list (rank plates, each player's main,
+  clearer group headings), player cards (the rank as a big letter, ELO and your record), the chat (result cards,
+  challenges, mentions), the incoming challenge card, Discover, the game hub, your stats and Settings (a line on what's
+  in each section, the features in groups, ↑ / ↓ in the search) all got the same look. A new **Arena** look (dark steel and meter gold) is made for it: new installs start with it, and the 4.0
+  "What's new" card has a button to switch to it. Your own look stays until you pick Arena.
+- **Combo trials for 3rd Strike:** the game hub has a Trials tab. Build a combo by picking your character's moves
+  (normals, command normals, specials, EX, Super Arts and system moves, shown as motion icons) and how each one joins
+  the next (link, cancel, chain, super cancel, target combo), or press Record and do it once in training mode. Practice
+  opens Fightcade's training mode with both characters and your Super Art picked for you, the steps on screen and full
+  meter if the trial wants it. Nothing resets: you walk back and go again. When an attempt drops, it says why in
+  words: which step was early (and by how many frames), late, missed or a different move. **Show me** plays the
+  combo once before your turn: exactly as recorded for a recorded trial, roughly for one made by picking moves.
+  Share yours in the **Community** list, which shows the newest and most cleared; hide a trial, or everything by one author, if
+  you don't want to see them. Your name is shown on what you share. The Chun-Li parry trial is in the same tab.
+- **The old layouts are still there:** Settings → Appearance → Layout has Fightcord 4.0, Fightcord 3.0 and Classic.
+  If you had Classic, you keep Classic. Settings → Appearance → Match panel turns the panel off or keeps it folded.
+- **A sound when you reach a goal:** with your 3rd Strike Online Edition files read in (Settings → Match screens →
+  Your 3rd Strike art), finishing a goal plays the game's own sound for it. Like the art and jingles, it's read from
+  your copy of the game on your PC; Fightcord ships none of it. Your own `goal.wav` / `goal.mp3` in the match-screens
+  folder plays instead, if you have one, and without either you hear Fightcord's usual sound.
+
 ## 3.16.0
 
 - **Matchup trials (first one: parry Chun-Li's cr.MK):** practise a matchup offline. In the Matchups tab, Chun-Li's

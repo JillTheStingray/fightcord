@@ -4480,6 +4480,8 @@ const api = {
     myId: () => { const id = myId(); return id ? id.pk : ''; },
     // 3.13: the key headcount.js counts you by (from the same secret, so linked PCs count once; not linkable to the ID)
     countKey: () => (crypto && cfg && /^[0-9a-f]{64}$/.test(cfg.secret || '') ? memberKey(cfg.secret, 'fightcord-count-v1') : null),
+    // 4.1: the key your community trials are signed with (yours on every linked PC, not your ID itself)
+    trialKey: () => (crypto && cfg && /^[0-9a-f]{64}$/.test(cfg.secret || '') ? memberKey(cfg.secret, 'fightcord-trials-v1') : null),
     // 3.7: your profile's looks are signed with your ID (a 32-byte hash in, the signature's hex out)
     signId: (msg) => { const id = myId(); return id && V && V.sign && crypto ? V.sign(msg, id.sk, crypto.randomBytes(32)).toString('hex') : ''; },
     setDms(on) { dmsOn = !!on; if (dmsOn) boot(); else { rooms.forEach(L => { if ((L.lb.dm || L.lb.group) && L.sub) { L.sub.close(); L.sub = null; } }); if (view.mode === 'dm' && view.page) view.page.close(); } },

@@ -449,6 +449,18 @@ function zipRead(buf, en) {
 
 // the game's sound files: MP3 behind a 64-byte "MSF" header (as they are when there's none)
 const stripMsf = (buf) => (buf && buf.length > 64 && buf.toString('ascii', 0, 3) === 'MSF' ? buf.subarray(64) : buf);
+// a sound bank (Sound/SE/*.bd): MSF clips one after another, each padded to 16 bytes. -> clip n's MP3, or null
+function bankClip(buf, n) {
+    let o = 0, i = 0;
+    while (buf && o + 64 <= buf.length && buf.toString('ascii', o, o + 3) === 'MSF') {
+        const size = buf.readUInt32BE(o + 12);
+        if (i === n) return buf.readUInt32BE(o + 4) === 7 && o + 64 + size <= buf.length ? Buffer.from(buf.subarray(o + 64, o + 64 + size)) : null;   // (7 = MP3)
+        i++;
+        o = (o + 64 + size + 15) & ~15;
+        while (o < buf.length && buf.toString('ascii', o, o + 3) !== 'MSF') o += 16;
+    }
+    return null;
+}
 
 // "Chun-Li" / "chun-li" / "ChunLi" -> "chunli"
 const charKey = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -478,8 +490,10 @@ function findUsrdir(dir) {
 /* ---------------------------------------------------------------- reading */
 
 const SOUNDS = { vs: '51_VS', win: '55_Win', lose: '59_over', draw: '57_S_Sel' };
-// what this Fightcord reads from the game (3: + the Online Edition Look, 4: all of its pictures); a copy read with less is read again
-const READ_V = 4;
+// 3.17: short sounds from the system bank (Sound/SE/SE.bd): kind -> clip number
+const SE_SOUNDS = { goal: 106 };
+// what this Fightcord reads from the game (3: + the Online Edition Look, 4: all of its pictures, 5: the goal sound); a copy read with less is read again
+const READ_V = 5;
 // the character-select sheets, in the game's order (Alex first). Basketball, SUV and Gouki (Akuma's
 // Japanese name) are on them too: never shown
 const OVAL_ORDER = ['alex', 'akuma', 'chunli', 'dudley', 'elena', 'gill', 'hugo', 'ibuki', 'ken', 'makoto', 'necro', 'oro', 'q', 'remy', 'ryu', 'sean', 'twelve', 'urien', 'yang', 'yun'];
@@ -662,6 +676,14 @@ async function importFrom(usr, onStep, dest) {
             out.sounds.push(kind);
         } catch (e) { /* not in this copy */ }
     });
+    let se = null;
+    try { se = fs.readFileSync(path.join(usr, 'Sound', 'SE', 'SE.bd')); } catch (e) { se = null; }
+    Object.keys(SE_SOUNDS).forEach(kind => {
+        const clip = se ? bankClip(se, SE_SOUNDS[kind]) : null;
+        if (!clip) return;
+        fs.writeFileSync(path.join(tmp, 'sound', kind + '.mp3'), clip);
+        out.sounds.push(kind);
+    });
     if (!out.chars.length && !out.faces.length) throw new Error(T('no character art found'));
     // swap the new folder in
     rmTree(to);
@@ -782,7 +804,7 @@ const api = {
     vault: () => (cfg && cfg.imported && cfg.imported.vault) || [],
     concept: (id) => concept(id),
     openVault: () => openVault(),
-    // a sound file for the match screens: vs / win / lose / draw ('' = none)
+    // a sound file: vs / win / lose / draw for the match screens, goal (3.17) ('' = none)
     sound(kind) { return cfg && cfg.sounds !== false && has('sounds', kind) ? path.join(OUT, 'sound', kind + '.mp3') : ''; },
     get _config() { return cfg; }
 };
@@ -878,7 +900,7 @@ function start(f) {
             { type: 'button', act: 'oa-rm', label: 'Remove the copied art', hint: 'Deletes Fightcord’s copies (the game stays as it is)', button: 'Remove', kind: 'ghost', show: on, onClick: () => removeAll() },
             { key: 'screens', type: 'switch', label: 'On the VS and result screens', hint: 'Character select’s portraits, names and background on the VS screen, the full-body art on the result screen, when Fightcord knows who you picked', show: on, onChange: () => fc.emit('own-art:changed', {}) },
             { key: 'faces', type: 'switch', label: 'As character faces', hint: 'Cards, the matchup guide and mains, instead of the wiki’s pictures', show: on, onChange: () => fc.emit('own-art:changed', {}) },
-            { key: 'sounds', type: 'switch', label: 'Its jingles on the match screens', hint: 'VS, win, lose and draw. Your own files in the match-screens folder still come first', show: on },
+            { key: 'sounds', type: 'switch', label: 'Its jingles on the match screens', hint: 'VS, win, lose and draw, and its sound when you reach a goal. Your own files in the match-screens folder still come first', show: on },
             { key: 'banners', type: 'switch', label: 'Trial banners on cards', hint: 'On scout and hover cards: the banner of their main, when they have no banner of their own', show: on },
             { type: 'button', act: 'oa-vault', label: 'The Vault', hint: 'The game’s concept art; any of it can be your chat background', button: 'Browse the concept art', show: (x) => on(x) && !!(x.imported.vault || []).length, onClick: () => openVault() }
         ] });
@@ -896,7 +918,7 @@ function start(f) {
 
 module.exports = {
     id: 'own-art', name: 'Your 3rd Strike art', start,
-    ddsInfo, decodeDds, opaqueBox, crop, png, crc32, zipEntries, zipRead, stripMsf, charKey, findUsrdir, importFrom, SOUNDS,
+    ddsInfo, decodeDds, opaqueBox, crop, png, crc32, zipEntries, zipRead, stripMsf, bankClip, SE_SOUNDS, charKey, findUsrdir, importFrom, SOUNDS,
     decodeGtf, mortonIndex, boxes, splitNames, splitOvals, shrink, OVAL_ORDER, NAMES_LEFT, NAMES_RIGHT,
     gfxFonts, glyphContours, ttf
 };

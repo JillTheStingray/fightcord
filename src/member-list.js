@@ -149,6 +149,32 @@ function afterName(nag, cls, anchorSel) {
     return el;
 }
 
+// 4.0: is the 4.0 layout on (rank plates, mains faces, title-case group heads)
+const is4 = () => { const l3 = mod('layout3'); return !!(l3 && l3.is4 && l3.is4()); };
+
+// 4.0: their main's face on the row. notes.mains() can read the history, so it's cached a minute per player and game
+const mainsCache = new Map();          // name|rom -> { at, html }
+const MAINS_TTL = 60000;
+function mainFace(name, rom) {
+    if (!name || !rom) return '';
+    const k = name.toLowerCase() + '|' + rom, hit = mainsCache.get(k), now = Date.now();
+    if (hit && now - hit.at < MAINS_TTL) return hit.html;
+    const nt = mod('notes'), mg = mod('matchup-guide');
+    const m = nt && nt.mains ? nt.mains(name, rom) : null;
+    const c = m && m.chars && m.chars[0];
+    const html = c && mg && mg.faceHtml ? mg.faceHtml(rom, c, 22) : '';
+    mainsCache.set(k, { at: now, html, char: c || '' });
+    if (mainsCache.size > 800) mainsCache.delete(mainsCache.keys().next().value);
+    return html;
+}
+const mainChar = (name, rom) => { const h = mainsCache.get(String(name).toLowerCase() + '|' + rom); return h ? h.char : ''; };
+
+// the row's signature: what it shows. Same signature, nothing redrawn (pure; exported for the tests)
+function rowSig(parts) {
+    return [parts.country, parts.flagCss, parts.ping, parts.net, parts.top, parts.bars ? 1 : 0, parts.gameTxt, parts.friend ? 'F' : '', parts.noteDots, parts.live, parts.pres,
+        parts.vs ? parts.vs.w + '-' + parts.vs.l + '-' + parts.vs.sets : '', parts.quick ? 'Q' : '', parts.mate, parts.status, parts.four ? '4' : '', parts.rank || '', parts.main || ''].join('|');
+}
+
 function renderRow(item, info, where) {
     const w = where || {};
     item.classList.add('fcm-row');
@@ -170,10 +196,25 @@ function renderRow(item, info, where) {
     const status = prof && prof.s ? prof.s : '';
     const quick = cfg.quickChallenge && canQuick({ name: info.name, me: fc.app.isMe(info.name), away: !!w.away, playing: !!info.playing });
     const mate = (w.mate || []).join(', ');
-    const sig = [info.country, info.flagCss, info.ping, info.net, info.top, cfg.bars ? 1 : 0, gameTxt, friend ? 'F' : '', noteDots, live, pres,
-        vs ? vs.w + '-' + vs.l + '-' + vs.sets : '', quick ? 'Q' : '', mate, status].join('|');
+    const four = is4();
+    const main = four ? mainFace(info.name, w.rom) : '';
+    const sig = rowSig({ country: info.country, flagCss: info.flagCss, ping: info.ping, net: info.net, top: info.top, bars: cfg.bars, gameTxt, friend, noteDots, live, pres,
+        vs, quick, mate, status, four, rank: four ? info.rank : '', main: main ? mainChar(info.name, w.rom) : '' });
     if (item.dataset.fcmSig === sig && item.querySelector(':scope > .fcm-bars, .fcm-sub')) return;
     item.dataset.fcmSig = sig;
+
+    // 4.0: the main's face and the rank plate, on the right before the signal bars
+    let mn = item.querySelector(':scope > .fcm-mn');
+    if (main) {
+        if (!mn) { mn = document.createElement('span'); mn.className = 'fcm-mn'; item.appendChild(mn); }
+        fc.ui.setHtml(mn, main);
+        mn.title = T('Main: {char}', { char: mainChar(info.name, w.rom) });
+    } else if (mn) mn.remove();
+    let rk = item.querySelector(':scope > .fcm-rk');
+    if (four) {
+        if (!rk) { rk = document.createElement('span'); rk.className = 'fcm-rk'; item.appendChild(rk); }
+        fc.ui.setHtml(rk, fc.ui.tag(info.rank === '?' ? 0 : info.rank, '', 18));
+    } else if (rk) rk.remove();
 
     const nag = item.querySelector('.nameAndGame');
     if (nag) {
@@ -331,14 +372,16 @@ function sortKey(info, idx) {
 
 function processList(list, grouped, away) {
     const items = [...list.children].filter(el => el.classList.contains('userItem'));
-    const board = boardFor(listRom(list));
+    const rom = listRom(list);
+    const board = boardFor(rom);
+    const four = is4();
     const fr = mod('friends');
     const lbm = mod('lobbies');
     const mates = cfg.activity && lbm && lbm.mates ? lbm.mates() : null;
     const rows = items.map((item, idx) => {
         const info = rowInfo(item, board);
         const mate = mates ? mates.get(info.name.toLowerCase()) : null;
-        renderRow(item, info, { away, mate });
+        renderRow(item, info, { away, mate, rom });
         const hide = hiddenByFilter(info);
         if (item.classList.contains('fcm-hidden') !== hide) item.classList.toggle('fcm-hidden', hide);
         const visible = !hide && item.style.display !== 'none';
@@ -349,6 +392,9 @@ function processList(list, grouped, away) {
             else if (fr && fr.isFriend && fr.isFriend(info.name)) group = -2;
             else if (mate) group = -1;
         }
+        // 4.0: a rank group's heading already says the rank, so its rows drop the plate
+        const rg = grouped && group >= 0;
+        if (item.classList.contains('fcm-rg') !== rg) item.classList.toggle('fcm-rg', rg);
         return { item, info, idx, visible, group };
     });
 
@@ -389,8 +435,12 @@ function processList(list, grouped, away) {
                     gh.addEventListener('click', onGroupClick, true);
                     r.item.appendChild(gh);
                 }
-                const html = `<i>${fc.ui.ic('chevronDown')}</i><span>${E(label)} — ${count}</span>`;
+                // 4.0: the label and its count apart, and the group's colour for the bar in front
+                const html = four ? `<span>${E(label)}</span><em>${count}</em><i>${fc.ui.ic('chevronDown')}</i>`
+                    : `<i>${fc.ui.ic('chevronDown')}</i><span>${E(label)} — ${count}</span>`;
                 if (gh.__html !== html) { gh.__html = html; gh.innerHTML = html; }
+                const bar = gi === -3 ? 'var(--fc-danger)' : gi === -2 ? 'var(--fc-warning)' : gi === -1 ? 'var(--dc-muted)' : fc.data.rankColor(RANKS[gi]);
+                if (gh.style.getPropertyValue('--fcm-bar') !== bar) gh.style.setProperty('--fcm-bar', bar);
                 gh.dataset.key = key;
                 gh.title = folded ? T('Show this group') : T('Fold this group');
                 gh.classList.toggle('folded', folded);
@@ -630,6 +680,30 @@ html.dc-refresh.dc-dens-spacious.fcm-compact.dc-layout body .usersListWrapper .u
 html.dc-refresh body .usersListWrapper .userItem .fcm-gh { padding-left: 26px; font: 600 var(--fc-fs-sm)/26px var(--fc-font); letter-spacing: .02em; text-transform: uppercase;
     background-size: 20px 20px; }
 html.dc-refresh body .usersListWrapper .userItem .fcm-gh i .fc-ic { width: 11px; height: 11px; }
+/* 4.0: rows as quiet plates; rank plate + main's face on the right; group heads in the display font with a coloured bar */
+html.l4 body .usersListWrapper .userItem > .fcm-mn { order: 3; flex: none; display: inline-flex; margin-left: 6px; opacity: .9; }
+html.l4 body .usersListWrapper .userItem > .fcm-mn .fc-mu-face { border-radius: 4px; }
+html.l4 body .usersListWrapper .userItem > .fcm-rk { order: 3; flex: none; display: inline-flex; margin-left: 6px; }
+html.l4 body .usersListWrapper .userItem.fcm-rg > .fcm-rk { display: none; }
+/* (in a match the live line needs the room: no face there) */
+html.l4 body .usersListWrapper .userItem.fcm-playing > .fcm-mn { display: none; }
+html.l4 body .usersListWrapper .userItem.fcm-row:hover > .fcm-mn, html.l4 body .usersListWrapper .userItem.fcm-row:hover > .fcm-rk { display: none; }
+html.l4 body .usersListWrapper .userItem > .fcm-qc { border-radius: 3px; background: var(--fc-accent); color: var(--dc-on-accent, #14100a); clip-path: var(--l4-cut-sm); }
+html.l4 body .usersListWrapper .userItem .fcm-gh { left: 8px; padding-left: 12px; text-transform: none !important; background: none !important; color: var(--dc-head) !important; }
+html.l4 body .usersListWrapper .userItem .fcm-gh::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; background: var(--fcm-bar, var(--fc-accent)); transform: skewX(-12deg); }
+html.l4 body .usersListWrapper .userItem .fcm-gh > span { font: 400 15px/26px var(--l4-display) !important; letter-spacing: .04em !important; }
+html.l4 body .usersListWrapper .userItem .fcm-gh > em { margin-left: 7px; font: 600 var(--fc-fs-sm)/26px var(--fc-font); font-style: normal; color: var(--dc-muted); }
+html.l4 body .usersListWrapper .userItem .fcm-gh > i { order: 0; margin-left: 4px; opacity: 0; transition: opacity var(--fc-fast) ease, transform var(--fc-fast); }
+html.l4 body .usersListWrapper .userItem .fcm-gh:hover > i, html.l4 body .usersListWrapper .userItem .fcm-gh.folded > i { opacity: .7; }
+html.l4 body .usersListWrapper .userItem.fcm-playing .nameAndGame > .fcm-live { color: var(--dc-muted) !important; }
+html.l4 body .usersListWrapper .userItem .nameAndGame > .fcm-live .dot { border-radius: 1px; transform: skewX(-12deg); }
+html.l4 body .usersListWrapper .userItem .nameAndGame > .fcm-live .w { border-radius: 2px; font-size: 0; padding: 0 5px; }
+html.l4 body .usersListWrapper .userItem .nameAndGame > .fcm-live .w .fc-ic { width: 13px; height: 13px; margin: 0; }
+html.l4 body .usersListWrapper .userItem .nameAndGame > .fcm-vs, html.l4 body .usersListWrapper .userItem .nameAndGame > .fcm-top { border-radius: 2px !important; }
+html.l4 body .usersListWrapper .fcm-search { border-radius: 4px; box-shadow: inset 0 0 0 1px var(--dc-divider); }
+html.l4 body .usersListWrapper .fcm-search:focus { box-shadow: inset 0 0 0 1px var(--dc-input-edge, var(--dc-divider)), inset 0 -2px 0 var(--fc-accent); }
+html.l4 body .usersListWrapper .fcm-fbtn { border-radius: 3px; }
+html.l4 body .usersListWrapper .fcm-sort { border-radius: 3px; }
 .fcm-filters .fcm-popt { margin: 2px 2px 6px; font: 700 var(--fc-fs-xs)/14px var(--fc-font); letter-spacing: .04em; text-transform: uppercase; color: var(--fc-muted); }
 .fcm-filters .fcm-poprow { display: flex; flex-wrap: wrap; margin-bottom: 8px; }
 .fcm-filters .fcm-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; margin: 0 4px 4px 0; border-radius: var(--fc-r3);
@@ -674,7 +748,9 @@ function ensurePlayingFold(w) {
 // the layout: which side, one line or two per player
 function applyLayout() {
     const html = document.documentElement;
-    html.classList.toggle('fcm-left', !!cfg.enabled && cfg.side !== 'right');
+    const l3 = mod('layout3');
+    const four = !!(l3 && l3.mode && l3.mode() === '4');           // 4.0: the match panel has the right side
+    html.classList.toggle('fcm-left', !!cfg.enabled && (cfg.side !== 'right' || four));
     html.classList.toggle('fcm-compact', !!cfg.enabled && !cfg.details);
 }
 
@@ -745,6 +821,8 @@ function start(f) {
     fc.on('ranks:changed', () => { fc.ui.style('fcmStyle', css()); sweep(); });     // rank icons: new colours
     fc.on('notes:changed', sweep);
     fc.on('lobbies:changed', sweep);
+    fc.on('layout:changed', applyLayout);
+    setTimeout(applyLayout, 0);                             // (once layout3 has started)
 
     const opt = (key, label, hint, show) => ({ key, type: 'switch', label, hint, show, onChange: () => redo(key) });
     const on = (d) => d.enabled;
@@ -776,5 +854,5 @@ const api = {
     get _config() { return cfg; }
 };
 
-module.exports = { id: 'member-list', name: 'Member list', start, matchesSearch, groupKey, canQuick };
+module.exports = { id: 'member-list', name: 'Member list', start, matchesSearch, groupKey, canQuick, rowSig };
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));

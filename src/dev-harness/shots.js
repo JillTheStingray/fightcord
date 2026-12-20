@@ -30,6 +30,49 @@ const BROWSE = '2026-09-28T22-53-10-browse-search';      // has Fightcade's full
 // run: code evaluated in the page once it has settled (await-able; sleep(ms) is there)
 const SCENES = [
     { name: 'channel', snap: CHANNEL, run: '' },
+    // 4.0: the match panel folded to icons (a narrow window), opened over the chat, searching, the 3.0 / Classic layouts
+    { name: 'l4-strip', snap: CHANNEL, w: 1180, run: '' },
+    { name: 'l4-open', snap: CHANNEL, w: 1180, run: `document.querySelector('#l4Match .l4SBtn[data-sec="find"]').click(); await sleep(700);` },
+    { name: 'l4-queue', snap: CHANNEL, run: `fightcord.modules.get('matchmaking')._queue('ranked', 3); await sleep(1500);` },
+    { name: 'l4-find', snap: CHANNEL, run: `document.querySelector('#l4Match .l4Go').click(); await sleep(900);` },
+    { name: 'l4-mode3', snap: CHANNEL, run: `fightcord.modules.get('layout3').setMode('3'); await sleep(1200);` },
+    { name: 'l4-classic', snap: CHANNEL, run: `fightcord.modules.get('layout3').setMode('classic'); await sleep(1200);` },
+    { name: 'l4-news', snap: CHANNEL, run: `fightcord.modules.get('welcome').news(); await sleep(900);` },
+    { name: 'l4-dark', snap: CHANNEL, wait: 7000, run: `fightcord.modules.get('discord-theme').applyLook('dark'); await sleep(1500);` },
+    // 4.0 part 2: the chat (a result card, challenge lines, a mention) and the incoming challenge card
+    { name: 'l4-chat', snap: CHANNEL, wait: 7000, run: `
+        const me = fightcord.app.me(), others = Object.keys(fightcord.app.users()).filter(n => !fightcord.app.isMe(n) && !fightcord.app.playing(n));
+        const opp = others[5], quark = '1793300094615-4243';
+        fightcord.history.add({ opp, quark, at: Date.now() - 60000, rom: 'sfiii3nr1', channel: fightcord.app.activeChannelId(), myChar: 'Ken', oppChar: 'Chun-Li', mine: 3, theirs: 2, ft: 3, result: 'won', ranked: true });
+        const list = fightcord.app.channelElement().querySelector('.chatContent .messageWrapper:last-child').parentNode;
+        const add = (cls, html) => { const r = document.createElement('div'); r.className = 'messageWrapper ' + cls; r.innerHTML = html; list.appendChild(r); return r; };
+        add('requestChallenge', '<div class="message"><div class="wrapUpWrapper accepted">You accepted ' + others[2] + "'s challenge</div></div>");
+        add('challengeError', '<div class="message">' + others[3] + ' is already in a match</div>');
+        const row = add('endgame', '<div class="endgameMessageWrapper"><h3>Ranked match result</h3></div>');
+        row.firstChild.__vue__ = { data: { endgame: { name: me, opponent: { name: opp }, playerId: 0, scores: [3, 2], ranked: 3, initialElo: 1488, finalElo: 1503, replayUrl: 'https://replay.fightcade.com/fbneo/sfiii3nr1/' + quark } } };
+        fightcord.modules.get('result-card').refresh();
+        fightcord.modules.get('challenge-card').show({ name: others[0], channel: fightcord.app.activeChannelId(), id: 'demo1', ranked: 3, demo: true });
+        await sleep(3500);
+        const cw = fightcord.app.channelElement(); cw.querySelectorAll('.chatContent, .chatContent *').forEach(el => { if (el.scrollHeight > el.clientHeight + 20) el.scrollTop = el.scrollHeight; });
+        await sleep(500);` },
+    { name: 'l4-after', snap: CHANNEL, wait: 6000, run: `
+        const opp = Object.keys(fightcord.app.users()).filter(n => !fightcord.app.isMe(n) && !fightcord.app.playing(n))[5];
+        fightcord.history.add({ opp, quark: '1793300094615-4244', at: Date.now() - 5000, rom: 'sfiii3nr1', channel: fightcord.app.activeChannelId(), myChar: 'Ken', oppChar: 'Chun-Li', mine: 3, theirs: 1, ft: 3, result: 'won', ranked: true, eloStart: 1488, eloEnd: 1503 });
+        await sleep(1200);` },
+    { name: 'l4-switcher', snap: CHANNEL, wait: 6000, run: `
+        const sw = fightcord.modules.get('switcher'); sw.open(); await sleep(400); sw._type('ki'); await sleep(300);
+        document.querySelector('#fcSwitch input').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await sleep(300);` },
+    { name: 'l4-switcher-empty', snap: CHANNEL, wait: 6000, run: `fightcord.modules.get('switcher').open(); await sleep(600);` },
+    { name: 'l4-keys', snap: CHANNEL, wait: 6000, run: `fightcord.modules.get('switcher').sheet(); await sleep(600);` },
+    { name: 'l4-settings', snap: CHANNEL, run: `const st = fightcord.config('chat-extras', {}); fightcord.modules.get('fightcord').open('appearance'); await sleep(1000);` },
+    { name: 'l4-settings-search', snap: CHANNEL, run: `const f = fightcord.modules.get('fightcord'); f.open('home'); await sleep(500); const i = document.querySelector('#fcordModal .fcordSearch input'); i.value = 'layout'; i.dispatchEvent(new Event('input')); await sleep(300); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await sleep(300);` },
+    { name: 'l4-gamecard', snap: CHANNEL, wait: 6000, run: `document.querySelectorAll('.usersListWrapper').forEach(w => { w.scrollTop = 0; }); await sleep(400);` },
+    { name: 'l4-card', snap: CHANNEL, run: `
+        const n = Object.keys(fightcord.app.users()).filter(x => !fightcord.app.isMe(x) && !fightcord.app.playing(x))[5];
+        fightcord.modules.get('presence')._profile(n, { s: 'Looking for Urien players to lab with' });
+        const row = [...document.querySelectorAll('.usersListWrapper .userItem')].find(r => (r.dataset.currentUser || r.textContent).includes(n));
+        row.scrollIntoView({ block: 'center' }); await sleep(300);
+        row.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); await sleep(1500);` },
     // 3.14.1: hovered member rows in the Online Edition Look, list on the right with details; every row gets the
     // Fightcord voice badge + scout icon (Mushn1k: the badges wrapped and pushed country / ping out of the bar)
     { name: 'members-hover-oe', snap: CHANNEL, run: `
@@ -141,7 +184,7 @@ const SCENES = [
         await sleep(600);` },
     { name: 'welcome', snap: CHANNEL, run: `fightcord.modules.get('welcome').open(0); await sleep(1000);` },
     // the website (fightcord-site): Looks, voice chat, the game hub, the VS screen, the emulator bar, the visualizer
-    ...['dark', 'ash', 'onyx', 'neon', 'crt', 'strike', 'tokyo'].map(k => ({ name: 'look-' + k, snap: CHANNEL, wait: 7000, run: `
+    ...['arena', 'dark', 'ash', 'onyx', 'neon', 'crt', 'strike', 'tokyo'].map(k => ({ name: 'look-' + k, snap: CHANNEL, wait: 7000, run: `
         __sim.music();
         fightcord.modules.get('discord-theme').applyLook('${k}', true);
         await sleep(3500);` })),
@@ -170,6 +213,26 @@ const SCENES = [
         fightcord.modules.get('game-hub').open({ tab: 'matchups', channel: ch.name, rom: ch.gameid });
         await sleep(2500);
         ${edit ? "document.querySelector('#ghHub [data-mu-char=\"" + edit + "\"]').click(); await sleep(1500);" : ''}` })),
+    // 4.1: Community combo trials: the Trials tab, the editor (made-up trials, no relays)
+    ...[['hub-trials', '', ''], ['hub-trials-mine', 'mine', ''], ['trial-editor', '', 'edit'], ['trial-editor-new', '', 'new'], ['trial-editor-3', '', 'edit3'],
+        ['trial-editor-custom', '', 'edit', 'custom'], ['trial-editor-system', '', 'edit', 'system'], ['trial-editor-supers', '', 'edit', 'supers']].map(([name, view, ed, tab]) => ({ name, snap: CHANNEL, run: `
+        ${ed === 'edit3' ? "fightcord.modules.get('layout3').setMode('3'); await sleep(900);" : ''}
+        const ch = fightcord.app.channel(fightcord.app.activeChannelId());
+        const tc = fightcord.modules.get('trial-community');
+        const T = (id, title, by, p1, sa, dummy, stance, pos, meter, goal, steps, clears) => ({ trial: { id, title, by, p1: { char: p1, sa }, dummy: { char: dummy, stance, pos }, meter, goal,
+            steps: steps.map((n, i) => ({ n, join: i ? (/236236|214214/.test(n) ? 'super' : /^(2?[LMH][PK])$/.test(steps[i - 1]) ? 'cancel' : 'link') : undefined })) }, clears });
+        tc._seed([
+            T('tr-ken-shippu', 'Ken: cr.MK into Shippu', 'NightOwl', 'Ken', 3, 'Chun-Li', 'crouch', 'mid', 'full', 3, ['2MK', '236236K'], 41),
+            T('tr-yun-genei', 'Yun: Genei Jin corner loop', 'ParryKing', 'Yun', 3, 'Ryu', 'stand', 'corner', 'full', 2, ['2LK', '2LP', '236236P', '6MP', '236P', '2LP', '214P'], 12),
+            T('tr-makoto-hayate', 'Makoto: jump HK, cl.HP, Hayate', 'Kumo', 'Makoto', 2, 'Ken', 'stand', 'mid', 'none', 5, ['j.HK', 'cl.HP', '236HP'], 27),
+            T('tr-chun-sa2', 'Chun-Li: cr.MK into Houyoku Sen', 'Ayame', 'Chun-Li', 2, 'Yun', 'crouch', 'mid', 'full', 3, ['2MK', '236236K'], 8)
+        ]);
+        fightcord.modules.get('game-hub').open({ tab: 'trials', channel: ch.name, rom: ch.gameid });
+        await sleep(1200);
+        ${view === 'mine' ? "document.querySelector('#ghHub [data-tc=\"view\"][data-v=\"mine\"]').click(); await sleep(500);" : ''}
+        ${ed === 'new' ? "document.querySelector('#ghHub [data-tc=\"new\"]').click(); await sleep(800);" : ''}
+        ${ed === 'edit' || ed === 'edit3' ? "tc.openEditor(Object.assign({}, tc._seedTrial('tr-ken-shippu'), { title: 'Ken: cr.MK, cr.MK, Shippu', steps: [{ n: '2MK', name: 'cr.MK' }, { n: '2MK', name: 'cr.MK', join: 'link' }, { n: '236236K', name: 'Shippu Jinraikyaku', join: 'super', anim: '36bc' }] })); await sleep(500); document.querySelector('#tcEd [data-ed=\"tab\"][data-v=\"" + (tab || 'specials') + "\"]').click(); await sleep(600);" : ''}
+        ${tab === 'custom' ? "document.querySelector('#tcEd [data-ed=\"cm\"][data-v=\"623\"]').click(); await sleep(400);" : ''}` })),
     { name: 'vs', snap: CHANNEL, run: `
         const others = Object.keys(fightcord.app.users()).filter(n => !fightcord.app.isMe(n));
         fightcord.modules.get('match-screens')._showVs(fightcord.app.me(), others[3]);
@@ -731,7 +794,7 @@ function cdp(wsUrl) {
             const t = await (await fetch(`http://127.0.0.1:${br.port}/json/new?about:blank`, { method: 'PUT' })).json();
             const c = await cdp(t.webSocketDebuggerUrl);
             await c.send('Page.enable');
-            await c.send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+            await c.send('Emulation.setDeviceMetricsOverride', { width: sc.w || W, height: sc.h || H, deviceScaleFactor: 1, mobile: false });
             await c.send('Page.navigate', { url: base + '?s=' + encodeURIComponent(sc.snap) + '&demo=1' + (sc.view ? '&view=' + sc.view : '') + (sc.q ? '&' + sc.q : '') + (LANG ? '&lang=' + LANG : '') });
             await sleep(sc.wait || 6000);
             const code = `(async () => { const sleep = (ms) => new Promise(r => setTimeout(r, ms));

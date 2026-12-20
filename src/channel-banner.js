@@ -6,6 +6,9 @@
  * live, your rank and record in this game, friends who are here, and quick buttons (your
  * stats for this game, rankings, replays, events, profile). The chevron shrinks it to a
  * slim bar -- remembered.
+ *
+ * 4.0: the banner is a slim bar over the chat, and the game gets a card at the top of the member
+ * list instead (art, name, who's online, live matches, your rank and record, friends here).
  */
 'use strict';
 
@@ -46,6 +49,66 @@ function statsFor(ch) {
     const fr = mod('friends');
     const friends = fr && fr.list ? fr.list().filter(n => { const u = fc.app.user(n)[1]; return u && (u.channels || []).includes(ch.name); }) : [];
     return { online, live: quarks.size, rank, w: r.w, l: r.l, sets: sets.length, friends };
+}
+
+const is4 = () => { const l3 = mod('layout3'); return !!(l3 && l3.is4 && l3.is4()); };
+
+/* --------------------------------------------------------------- 4.0: the card */
+
+function onCardClick(e, ch) {
+    const f = e.target.closest('[data-fr]');
+    const a = e.target.closest('[data-cb]');
+    if (!f && !a) return;
+    e.stopPropagation();
+    if (f) { const sc = mod('scout'); if (sc && sc.openCard) sc.openCard(f.dataset.fr, f.getBoundingClientRect(), 'right'); return; }
+    const act = a.dataset.cb;
+    if (act === 'stats') { const st = mod('stats'); if (st && st.open) st.open({ game: shortName(ch.name) }); return; }
+    const hub = mod('game-hub');
+    if (hub && hub.open) hub.open({ tab: act, channel: ch.name, rom: ch.rom, links: ch.links });
+}
+
+function buildCard(ch) {
+    const c = document.createElement('div');
+    c.className = 'cbnCard';
+    c.innerHTML = `<div class="cbnCTop"><div class="cbnCImg"></div><div class="cbnCShade"></div>
+            ${ch.ranked ? `<span class="cbnCRanked" title="${E(T('Ranked channel'))}">${E(T('Ranked'))}</span>` : ''}
+            <div class="cbnCName" title="${E(ch.name)}">${E(shortName(ch.name))}</div></div>
+        <div class="cbnCBody"><div class="cbnCLine"></div><div class="cbnCMine"></div><div class="cbnCFr"></div></div>`;
+    // (Fightcade opens its menus on mousedown: keep ours to ourselves)
+    c.addEventListener('mousedown', (e) => e.stopPropagation());
+    c.addEventListener('click', (e) => onCardClick(e, ch));
+    if (ch.rom) {
+        const url = fc.data.artUrl(ch.rom, 'https://web.fightcade.com/');
+        const img = new Image();
+        img.onload = () => { c.querySelector('.cbnCImg').style.setProperty('background-image', 'url("' + url + '")', 'important'); c.classList.add('art'); };
+        img.src = url;
+    }
+    c.__ch = ch.name;
+    return c;
+}
+
+function updateCard(c, ch) {
+    const s = statsFor(ch);
+    fc.ui.setHtml(c.querySelector('.cbnCLine'),
+        `<span class="on" title="${E(T('{n} online', { n: s.online }))}"><i></i><b>${fc.fmt.num ? fc.fmt.num(s.online) : s.online}</b>${E(T('online'))}</span>` +
+        `<span class="lv${s.live ? '' : ' none'}" title="${E(T.plural(s.live, '{n} live match', '{n} live matches'))}"><i></i><b>${s.live}</b>${E(T('live'))}</span>`);
+    const rec = s.w + s.l ? `<span class="rec"><b>${s.w}–${s.l}</b><em>${Math.round(s.w / (s.w + s.l) * 100)}%</em></span>` : `<span class="rec none">${E(T('No sets here yet'))}</span>`;
+    fc.ui.setHtml(c.querySelector('.cbnCMine'),
+        `<span class="me" data-cb="stats" title="${E(T('Your sets in this channel'))}">${s.rank ? fc.ui.tag(s.rank, '', 20) : ''}${rec}</span>` +
+        `<span class="cbnCBtn" data-cb="rankings" title="${E(T('Rankings'))}">${fc.ui.ic('trophy')}</span>`);
+    const fr = s.friends.slice(0, 6).map(n => `<img data-fr="${E(n)}" src="${E(fc.data.avatarUrl(n, (fc.app.user(n)[1] || {}).gravatar, 64))}" title="${E(T('{name} (friend) is here', { name: n }))}" alt="" onerror="this.style.visibility='hidden'">`).join('') +
+        (s.friends.length > 6 ? `<span class="more">+${s.friends.length - 6}</span>` : '');
+    const fb = c.querySelector('.cbnCFr');
+    if (fb.__html !== fr) { fb.__html = fr; fb.innerHTML = fr ? '<span class="lbl">' + E(T('Friends here')) + '</span>' + fr : ''; }
+}
+
+function placeCard(w, ch, four) {
+    const list = w.querySelector('.usersListWrapper');
+    let c = list ? list.querySelector(':scope > .cbnCard') : null;
+    if (!four || !list) { if (c) c.remove(); return; }
+    if (c && c.__ch !== ch.name) { c.remove(); c = null; }
+    if (!c) { c = buildCard(ch); list.insertAdjacentElement('afterbegin', c); }
+    if (w.style.display !== 'none') updateCard(c, ch);
 }
 
 /* ------------------------------------------------------------------- banner */
@@ -113,29 +176,33 @@ function update(b, ch) {
     }
 }
 
+// (4.0: always the slim bar; the card in the member list has the rest)
+const slim = () => !!cfg.collapsed || is4();
 function applyFold() {
-    document.querySelectorAll('.cbnBanner').forEach(b => b.classList.toggle('slim', !!cfg.collapsed));
-    document.querySelectorAll('.channelToolbar.cbn-merged').forEach(t => t.classList.toggle('cbn-slim', !!cfg.collapsed));
+    document.querySelectorAll('.cbnBanner').forEach(b => b.classList.toggle('slim', slim()));
+    document.querySelectorAll('.channelToolbar.cbn-merged').forEach(t => t.classList.toggle('cbn-slim', slim()));
 }
 
 function tick() {
     const on = cfg.enabled;
     document.documentElement.classList.toggle('cbn-on', on);
+    const four = on && is4();
     document.querySelectorAll('.channelWrapper').forEach(w => {
         if (w.closest('.searchResultsGrid')) return;
         const tb = w.querySelector(':scope > .channelToolbar');
         let b = w.querySelector(':scope > .cbnBanner');
-        if (!on || !tb) { if (b) b.remove(); if (tb) tb.classList.remove('cbn-merged', 'cbn-slim'); return; }
+        if (!on || !tb) { if (b) b.remove(); if (tb) tb.classList.remove('cbn-merged', 'cbn-slim'); placeCard(w, {}, false); return; }
         const ch = channelOf(w);
         if (!ch.name) return;
+        placeCard(w, ch, four);
         if (b && b.__ch !== ch.name) { b.remove(); b = null; }
         if (!b) {
             b = build(w, ch);
-            b.classList.toggle('slim', !!cfg.collapsed);
             tb.insertAdjacentElement('afterend', b);
         }
+        if (b.classList.contains('slim') !== slim()) b.classList.toggle('slim', slim());
         if (!tb.classList.contains('cbn-merged')) tb.classList.add('cbn-merged');
-        tb.classList.toggle('cbn-slim', !!cfg.collapsed);
+        if (tb.classList.contains('cbn-slim') !== slim()) tb.classList.toggle('cbn-slim', slim());
         if (w.style.display !== 'none') {
             update(b, ch);
             const act = tb.querySelector('.channelActions');
@@ -146,7 +213,7 @@ function tick() {
 }
 
 function teardown() {
-    document.querySelectorAll('.cbnBanner').forEach(b => b.remove());
+    document.querySelectorAll('.cbnBanner, .cbnCard').forEach(b => b.remove());
     document.querySelectorAll('.channelToolbar.cbn-merged').forEach(t => t.classList.remove('cbn-merged', 'cbn-slim'));
     document.documentElement.classList.remove('cbn-on');
 }
@@ -218,6 +285,47 @@ const CSS = `
 .cbnFold > .fc-ic { width: 16px; height: 16px; }
 .cbnBanner .cbnFold { transform: rotate(180deg); }
 .cbnBanner.slim .cbnFold { transform: none; }
+/* 4.0: the slim bar over the chat has only the name (the card has the numbers) */
+html.l4 .cbnBanner.slim .cbnLine { display: none; }
+html.l4 .cbnBanner.slim .cbnName { font: 400 22px/1 var(--l4-display); letter-spacing: .02em; }
+/* 4.0: the game card at the top of the member list */
+/* (its numbers and the group heads say how many are here: no "Looking to play" line under it) */
+html.l4 body .usersListWrapper .usersOnlineTitle { display: none !important; }
+.cbnCard { position: relative; flex: none; margin: 8px 8px 6px; overflow: hidden; border-radius: 6px; background: var(--dc-bg3, var(--fc-s2));
+    box-shadow: inset 0 0 0 1px var(--dc-divider); font: var(--fc-fs-ui)/1.3 var(--fc-font); color: var(--dc-text, var(--fc-text)); }
+.cbnCTop { position: relative; height: 88px; clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%); background: var(--fc-s1); }
+.cbnCImg { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: center 30% / cover no-repeat; opacity: 0; transition: opacity .5s ease; }
+.cbnCard.art .cbnCImg { opacity: 1; }
+.cbnCShade { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, rgba(8,10,14,.05) 0%, rgba(8,10,14,.45) 45%, rgba(8,10,14,.92) 100%); }
+.cbnCName { position: absolute; left: 12px; right: 12px; bottom: 9px; font: 400 21px/1.02 var(--l4-display); letter-spacing: .02em; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.5);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.cbnCRanked { position: absolute; top: 8px; right: 10px; padding: 0 8px; font: 400 12px/18px var(--l4-display); letter-spacing: .06em;
+    color: var(--dc-on-accent, #14100a); background: var(--fc-accent); transform: skewX(-10deg); }
+.cbnCBody { padding: 8px 12px 10px; }
+.cbnCLine { display: flex; align-items: center; color: var(--dc-muted); }
+.cbnCLine > span { display: inline-flex; align-items: center; margin-right: 14px; white-space: nowrap; }
+.cbnCLine b { margin-right: 4px; font-weight: 700; color: var(--dc-head); }
+.cbnCLine i { width: 7px; height: 7px; margin-right: 6px; transform: skewX(-12deg); }
+.cbnCLine .on i { background: var(--fc-success); }
+.cbnCLine .lv i { background: #ff3d5a; }
+.cbnCLine .lv.none { opacity: .55; }
+.cbnCMine { display: flex; align-items: center; margin-top: 8px; }
+.cbnCMine .me { flex: 1 1 auto; min-width: 0; display: inline-flex; align-items: center; height: 28px; padding: 0 8px 0 6px; border-radius: 4px; cursor: pointer;
+    background: var(--fc-tint-1); transition: background-color var(--fc-fast) ease; }
+.cbnCMine .me:hover { background: var(--fc-tint-2); }
+.cbnCMine .me .fc-tag { margin-right: 8px; }
+.cbnCMine .rec b { font: 400 17px/1 var(--l4-display); letter-spacing: .03em; color: var(--dc-head); }
+.cbnCMine .rec em { margin-left: 6px; font-style: normal; color: var(--dc-muted); }
+.cbnCMine .rec.none { color: var(--dc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cbnCBtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 6px; border-radius: 4px; cursor: pointer;
+    color: var(--dc-icon, var(--fc-muted)); background: var(--fc-tint-1); }
+.cbnCBtn:hover { background: var(--fc-tint-2); color: var(--dc-head); }
+.cbnCBtn .fc-ic { width: 15px; height: 15px; }
+.cbnCFr { display: flex; align-items: center; margin-top: 8px; }
+.cbnCFr:empty { display: none; }
+.cbnCFr .lbl { margin-right: 8px; font-size: var(--fc-fs-sm); color: var(--dc-muted); }
+.cbnCFr img { width: 22px; height: 22px; margin-right: 4px; border-radius: 5px; cursor: pointer; background: var(--fc-s1); }
+.cbnCFr .more { font-size: var(--fc-fs-sm); color: var(--dc-muted); }
 `;
 
 /* -------------------------------------------------------------------- module */
@@ -233,6 +341,7 @@ function start(f) {
     fc.tick(tick, 2000);
     fc.on('friends:changed', tick);
     fc.on('set:recorded', tick);
+    fc.on('layout:changed', () => { applyFold(); tick(); });
     // shrink / grow it from the header's ⋯ menu (2.13)
     fc.own(fc.ui.header.more({ id: 'banner-slim', icon: 'chevronDown', order: 40, show: () => !!cfg.enabled,
         label: () => T(cfg.collapsed ? 'Full banner' : 'Slim banner'),

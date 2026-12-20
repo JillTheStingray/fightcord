@@ -77,6 +77,7 @@ function show(d, fromQueue) {
     const rank = fc.data.rankLetter((u.channelRank && u.channelRank[d.channel]) || 0);
     const conn = fc.fmt.conn(fc.app.userInfo(d.name));
     const vs = fc.history.recordVs(d.name);
+    fc.emit('challenge:shown', { name: d.name, channel: d.channel });      // (4.0: the match panel scouts them)
     const lastSet = fc.history.vs(d.name).filter(s => s.oppChar).pop() || {};
     const lastChar = lastSet.oppChar || '';
     const ntm = mod('notes');
@@ -281,6 +282,25 @@ const CSS = `
 .ccBtn.decline { background: rgba(242,63,67,.14); color: var(--fc-danger); box-shadow: inset 0 0 0 1.5px rgba(242,63,67,.6); }
 .ccBtn.decline:hover { background: var(--fc-danger); color: #fff; }
 .ccBtn.ghost { flex: .8; background: var(--fc-tint-3); color: var(--fc-text); }
+/* 4.0: an "Incoming challenge" plate in the match panel's family: the accent edge on top, names and VS in the
+   display font, square stat boxes, Accept as the cut primary button, the ring pulsing three times (not forever) */
+html.l4 .ccCard { border-radius: 6px; background: var(--dc-bg3, var(--fc-s0)); box-shadow: inset 0 3px 0 var(--fc-accent), 0 0 0 1px var(--dc-divider), 0 18px 44px rgba(0,0,0,.6); }
+html.l4 .ccGlow { opacity: .6; }
+html.l4 .ccTitle { font: 400 15px/1 var(--l4-display); letter-spacing: .05em; text-transform: none; }
+html.l4 .ccFt, html.l4 .ccQueue { border-radius: 0; transform: skewX(-10deg); }
+html.l4 .ccFt.ranked { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); }
+html.l4 .ccP > b { font: 400 22px/1.15 var(--l4-display); letter-spacing: .02em; }
+html.l4 .ccP.me > b { font: 400 15px/1.2 var(--l4-display); }
+html.l4 .ccVsTxt { font: 400 34px/1 var(--l4-display); font-style: normal; transform: skewX(-8deg); text-shadow: 3px 3px 0 rgba(0,0,0,.4); }
+html.l4 .ccRing { border-radius: 10px; }
+html.l4 .ccRing .fc-avatar img { border-radius: 7px !important; }
+html.l4 .ccRing::after { border-radius: 10px; animation-iteration-count: 3; }
+html.l4 .ccStat { border-radius: 4px; }
+html.l4 .ccStat b { font-weight: 700; }
+html.l4 .ccBtn { border-radius: 4px; }
+html.l4 .ccBtn.accept { border-radius: 0; clip-path: var(--l4-cut-sm); background: var(--fc-accent); color: var(--dc-on-accent, #14100a); box-shadow: none; }
+html.l4 .ccBtn.decline { border-radius: 4px; }
+html.fc-still .ccRing::after { animation: none; }
 `;
 
 /* -------------------------------------------------------------------- module */

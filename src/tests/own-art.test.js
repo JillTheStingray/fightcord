@@ -109,9 +109,30 @@ function fakeGame() {
     fs.writeFileSync(path.join(usr, 'flashtextures', 'ColorPackIcons', 'ColorpakDefault_Ken_B.dds'), bust(2));
     fs.writeFileSync(path.join(usr, 'flashtextures', 'ColorPackIcons', 'ColorpakDefault_Ken_A.dds'), bust(3));
     fs.writeFileSync(path.join(usr, 'flashtextures', 'ColorPackIcons', 'ColorpakDefault_Sean_ X.dds'), bust(4));
+    fs.mkdirSync(path.join(usr, 'Sound', 'SE'), { recursive: true });
+    fs.writeFileSync(path.join(usr, 'Sound', 'SE', 'SE.bd'), bank(Array.from({ length: 107 }, (x, i) => [7, i === 106 ? [0xff, 0xf3, 7] : [i & 255]])));
     fs.writeFileSync(path.join(usr, 'Sound', 'BGM', '51_VS.mp3'), Buffer.concat([Buffer.from('MSFC'), Buffer.alloc(60), Buffer.from([0xff, 0xfb])]));
     return { root, usr };
 }
+
+// a sound bank: MSF clips (codec 7 = MP3, size at +12), each padded to 16 bytes
+function bank(clips) {
+    return Buffer.concat(clips.map(([codec, data]) => {
+        const h = Buffer.alloc(64); h.write('MSFC'); h.writeUInt32BE(codec, 4); h.writeUInt32BE(2, 8); h.writeUInt32BE(data.length, 12);
+        const pad = Buffer.alloc((16 - (64 + data.length) % 16) % 16);
+        return Buffer.concat([h, Buffer.from(data), pad]);
+    }));
+}
+
+test('the system sound bank: clip n, padding skipped, nothing for a missing or non-MP3 clip', () => {
+    const b = bank([[7, [1, 2, 3]], [5, [9, 9]], [7, [0xff, 0xfb, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]]]);
+    assert.deepEqual(Array.from(OA.bankClip(b, 0)), [1, 2, 3]);
+    assert.equal(OA.bankClip(b, 1), null, 'not MP3');
+    assert.equal(OA.bankClip(b, 2).length, 17);
+    assert.equal(OA.bankClip(b, 3), null);
+    assert.equal(OA.bankClip(Buffer.from('nope'), 0), null);
+    assert.equal(OA.SE_SOUNDS.goal, 106);
+});
 
 test('the folder: RPCS3, dev_hdd0, the game, USRDIR itself; elsewhere nothing', () => {
     const g = fakeGame();
@@ -129,7 +150,8 @@ test('the import: art cropped to the character, the default-colour bust, the jin
         const r = await OA.importFrom(g.usr, (t) => steps.push(t), out);
         assert.deepEqual(r.chars.sort(), ['chunli', 'ken']);
         assert.deepEqual(r.faces.sort(), ['ken', 'sean']);
-        assert.deepEqual(r.sounds, ['vs']);
+        assert.deepEqual(r.sounds, ['vs', 'goal']);
+        assert.deepEqual(Array.from(fs.readFileSync(path.join(out, 'sound', 'goal.mp3'))), [0xff, 0xf3, 7], 'clip 106 of the system bank');
         assert.ok(steps.length >= 3);
         const art = fs.readFileSync(path.join(out, 'full', 'ken.png'));
         assert.deepEqual([art.readUInt32BE(16), art.readUInt32BE(20)], [4, 4], 'the clear half is cut off');
@@ -220,7 +242,7 @@ test('the import, 3.11: portraits, ovals, names, VS background, banners and the 
         fs.writeFileSync(path.join(g.usr, 'flashtextures', 'vault', 'thumbs', '204_ken.dds'), dds(4, 4, 'DXT1', [0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0]));
         fs.writeFileSync(path.join(g.usr, 'flashtextures', 'vault', 'concepts', 'nothumb.dds'), dds(4, 4, 'DXT1', [0, 0, 0, 0, 0, 0, 0, 0]));
         const r = await OA.importFrom(g.usr, null, out);
-        assert.equal(r.v, 4);
+        assert.equal(r.v, 5);
         assert.deepEqual(r.portraits, ['ken'], 'Basketball is a stage, not a character');
         assert.equal(r.vsbg, true);
         assert.deepEqual(r.banners, ['ken'], 'the trial menu’s parry banner isn’t a character');

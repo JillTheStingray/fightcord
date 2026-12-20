@@ -2132,6 +2132,7 @@ html.fcd-browse .fc-page { left: calc(var(--fcd-left, 72px) + 232px); }
 .fc-ch-bub::before { content: ''; position: absolute; left: -9px; top: 22px; width: 10px; height: 10px; border-radius: 50%; background: var(--fc-s2); }
 .fc-ch-bub::after { content: ''; position: absolute; left: -15px; top: 33px; width: 5px; height: 5px; border-radius: 50%; background: var(--fc-s2); }
 .fc-ch.has-bub .fc-ch-body { padding-top: 44px; }
+.fc-ch-rk { display: none; }
 .fc-ch-name { display: flex; align-items: center; min-width: 0; font: 800 var(--fc-fs-xl)/26px var(--fc-font); color: var(--fc-head); }
 .fc-ch-name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fc-ch-name > *:not(span) { flex: none; margin-left: 6px; }
@@ -2658,7 +2659,8 @@ const ui = {
 
     // Card building blocks (2.13), so every card looks the same. Values are HTML (escape your own text).
     // The top of a player card: banner, avatar over its edge, name (+ marks), one meta line, one sub line
-    //   fc.ui.cardHead({ name, banner, avatar, marks, meta, sub, status, close })   (status: text, a bubble by the avatar)
+    //   fc.ui.cardHead({ name, banner, avatar, marks, meta, sub, status, close, rank })   (status: text, a bubble by the avatar)
+    //   (rank: their rank, drawn as a big letter plate by the 4.0 layout; hidden otherwise)
     // (3.7: data-fclook = whose card, for their theme colours; pn = pronouns, else what the looks hook says)
     cardHead(o) {
         const p = o || {};
@@ -2666,6 +2668,7 @@ const ui = {
         return `<div class="fc-ch${p.status ? ' has-bub' : ''}"${p.name ? ` data-fclook="${fmt.esc(p.name)}"` : ''}><div class="fc-ch-banner" style="background:${p.banner || 'var(--fc-s3)'}"></div>` +
             (p.close ? ui.btn('', { kind: 'ghost', size: 'sm', icon: 'close', act: 'close', title: 'Close', cls: 'fc-ch-x' }) : '') +
             `<div class="fc-ch-body"><div class="fc-ch-av">${p.avatar || ''}</div>` +
+            (p.rank != null && data.rankLetter(p.rank) ? `<span class="fc-ch-rk" style="--c:${data.rankColor(p.rank)}" title="${fmt.esc(tr('Rank {rank}', { rank: data.rankLetter(p.rank) }))}">${data.rankLetter(p.rank)}</span>` : '') +
             (p.status ? `<div class="fc-ch-bub" title="${fmt.esc(p.status)}"><span>${fmt.esc(p.status)}</span></div>` : '') +
             `<div class="fc-ch-name"><span title="${fmt.esc(p.name || '')}">${fmt.esc(p.name || '')}</span>${p.marks || ''}</div>` +
             (pn ? `<div class="fc-ch-pn">${fmt.esc(pn)}</div>` : '') +

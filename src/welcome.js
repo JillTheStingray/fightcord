@@ -148,6 +148,15 @@ const NEWS = [
     { v: '3.7', title: 'Fightcord 3.7', items: [
         ['user', N_('Edit your profile'), N_('Your own avatar and banner (GIFs too), theme colours, an avatar frame and pronouns. Click your avatar, bottom-left, then Edit profile.')],
         ['eye', N_('Seen everywhere'), N_('Fightcord players see your look on your cards, in the chat and the member list, even while you\'re offline.')]
+    ] },
+    // 4.0: its card can switch the look and the layout too (see openNews)
+    { v: '4.0', title: 'Fightcord 4.0', layout4: true, items: [
+        ['sword', N_('A match panel beside the chat'), N_('You and tonight’s sets, Find a match, your goals, the live matches here and a scout card, on the right of every game channel. In a narrow window it folds to icons.')],
+        ['flame', N_('After a set, the result on top'), N_('The score, both characters and your ELO change, with Rematch and a note on their character, until your next set.')],
+        ['search', N_('Ctrl+K finds anything'), N_('Games, players, messages, lobbies and every setting in one box. Ctrl+/ lists every shortcut.')],
+        ['palette', N_('Fightcord’s own look'), N_('Sharper panels, the broadcast font for titles and big numbers, and a new Arena look in steel and gold. Settings → Appearance → Layout still has 3.0 and Classic.')],
+        ['target', N_('Combo trials for 3rd Strike'), N_('Build a combo from your character’s moves or record it, practise it in training mode with the steps on screen, and share it in the Community list. Show me plays it once first.')],
+        ['bell', N_('A sound when you reach a goal'), N_('The 3rd Strike Online Edition sound, from your own copy of the game.')]
     ] }
 ];
 
@@ -349,7 +358,11 @@ function openNews(n) {
     const body = `<div class="wlcNews">${news.items.map(([icon, b, s]) => `<div class="wlcTip">${fc.ui.icon(icon)}<div><b>${ET(b)}</b><span>${ET(s)}</span></div></div>`).join('')}</div>`;
     newsModal = fc.ui.modal({
         title: T('What’s new in {version}', { version: news.title }), body, width: 520,
-        actions: [{ label: 'Take the tour', kind: 'ghost', fn: () => { setTimeout(startTour, 250); } }, { label: 'Got it' }],
+        actions: news.layout4 ? [
+            { label: 'Back to the 3.0 layout', kind: 'ghost', fn: () => { const l3 = fc.modules.get('layout3'); if (l3 && l3.setMode) l3.setMode('3'); } },
+            { label: 'Use the Arena look', kind: 'sec', fn: () => { const th = fc.modules.get('discord-theme'); if (th && th.applyLook) th.applyLook('arena'); } },
+            { label: 'Got it' }
+        ] : [{ label: 'Take the tour', kind: 'ghost', fn: () => { setTimeout(startTour, 250); } }, { label: 'Got it' }],
         onClose: () => {
             newsModal = null;
             cfg.seen = maxSeen(cfg.seen, news.v);

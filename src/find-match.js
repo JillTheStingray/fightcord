@@ -175,6 +175,8 @@ function render(box) {
 let pop = null;
 function open(anchor) {
     if (pop) { pop.close(); return; }
+    // (4.0: its header pill is hidden behind the match panel; open by the panel's button)
+    if (anchor && anchor.getBoundingClientRect && !anchor.offsetWidth) { const l4 = mod('layout4'); anchor = (l4 && l4.anchor && l4.anchor('find')) || null; }
     widened = 0;
     const box = document.createElement('div');
     box.className = 'fcfmPop';
@@ -182,7 +184,7 @@ function open(anchor) {
     box.addEventListener('click', (e) => onClick(box, e));
     box.addEventListener('mouseover', onRowHover);
     box.addEventListener('mouseleave', hideNote);
-    const me = pop = fc.ui.popover(anchor || { x: window.innerWidth - 420, y: 60 }, box, { width: 400, cls: 'fc-pop-card', onClose: () => { hideNote(); if (pop === me) pop = null; } });
+    const me = pop = fc.ui.popover(anchor || { x: window.innerWidth - 420, y: 60 }, box, { width: 400, side: anchor && anchor.closest && anchor.closest('#l4Match') ? 'left' : 'bottom', cls: 'fc-pop-card', onClose: () => { hideNote(); if (pop === me) pop = null; } });
     // better odds once the leaderboard is in, better head-to-head once your sets are
     const ctx = context();
     const again = () => { if (pop === me && box.isConnected) render(box); };

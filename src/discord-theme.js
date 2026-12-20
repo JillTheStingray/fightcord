@@ -31,8 +31,8 @@ const DEFAULTS = {
     chatArt: false,        // keep Fightcade's game artwork faintly behind the chat
     cleanNames: true,      // the chat name line without the scout badge
     chatSize: 18,          // chat text px; Discord's default is 16, 18 matches a zoomed Discord
-    preset: 'dark',        // dark | amoled | classic | neon | crt | strike | tokyo | oe | custom
-    accent: '#5865f2',     // Discord blurple
+    preset: 'arena',       // arena | dark | amoled | classic | neon | crt | strike | tokyo | oe | custom (4.0: arena for new installs)
+    accent: '#f5b428',     // meter gold (Discord blurple was #5865f2)
     font: '',              // '' = Discord's gg sans / Noto Sans
     custom: { bg: '#1b1a1f', panel: '#1b1a1f', dark: '#131215', text: '#dfdfe2' },
     bgFile: '',            // chat background picture: a file next to the plugins (theme-background.*)
@@ -41,13 +41,16 @@ const DEFAULTS = {
 
 const N_ = (s) => s;          // translated where shown
 const PRESETS = { dark: N_('Dark'), ash: N_('Ash'), amoled: N_('Onyx'), classic: N_('Classic grey'), neon: N_('FightCord Neon'),
-    crt: N_('Arcade CRT'), strike: N_('3rd Strike'), tokyo: N_('Neon Tokyo'), oe: N_('Online Edition'), custom: N_('Custom (theme editor)') };
+    crt: N_('Arcade CRT'), strike: N_('3rd Strike'), tokyo: N_('Neon Tokyo'), oe: N_('Online Edition'), arena: N_('Arena'), custom: N_('Custom (theme editor)') };
 // fonts from Google Fonts (free, open licence), loaded only when picked
 const GFONTS = { "'Share Tech Mono', monospace": 'Share+Tech+Mono', "'Chakra Petch', sans-serif": 'Chakra+Petch:wght@400;500;600;700',
     "'Exo 2', sans-serif": 'Exo+2:wght@400;500;600;700' };
 // Looks (2.11): a whole look in one click -- the theme's colours, accent and font, and (unless you
 // keep your own) the animated background and the emulator overlay's font to go with it
 const LOOKS = {
+    // 4.0: Fightcord's own -- dark steel, meter gold, made for the 4.0 layout
+    arena: { name: N_('Arena'), desc: N_('Fightcord’s own: dark steel and meter gold, made for the 4.0 layout'), preset: 'arena', accent: '#f5b428', font: '',
+        bg: { style: 'off' }, emuFont: 'anton', sw: ['#0c0f15', '#171d29', '#f5b428'] },
     dark: { name: N_('Discord'), desc: N_('The Discord look Fightcord started with'), preset: 'dark', accent: '#5865f2', font: '',
         bg: { style: 'particles', intensity: 0.5 }, emuFont: 'theme', sw: ['#131215', '#1b1a1f', '#dfdfe2'] },
     ash: { name: N_('Ash'), desc: N_('Discord’s greyer dark theme, easy on the eyes'), preset: 'ash', accent: '#5865f2', font: '',
@@ -176,6 +179,13 @@ html.dc-theme.dc-preset-oe {
     --dc-hover: #161715; --dc-select: #20211e; --dc-active: #2a2b27; --dc-float: #070807;
     --dc-divider: #252623; --dc-text: #eeede6; --dc-head: #ffffff; --dc-muted: #a3a197; --dc-faint: #6c6b63;
     --dc-icon: #c9c7bd; --dc-btn: #22231f; --dc-btn-h: #30312c; --dc-link: #e2d51c;
+}
+html.dc-theme.dc-preset-arena {
+    /* Arena (4.0): ink, slate and steel blues, meter gold as the accent */
+    --dc-bg: #171d29; --dc-bg2: #121722; --dc-bg3: #0c0f15; --dc-input: #202938; --dc-input-edge: #2c3648;
+    --dc-hover: #1c2331; --dc-select: #232c3d; --dc-active: #2a3448; --dc-float: #0a0d12;
+    --dc-divider: #252e3e; --dc-text: #dce3ee; --dc-head: #f4f7fb; --dc-muted: #8a96aa; --dc-faint: #5e6a7e;
+    --dc-icon: #a9b4c6; --dc-btn: #232c3d; --dc-btn-h: #2e3950; --dc-link: #5cc8ff; --dc-red: #ff3d5a;
 }
 /* a chat background picture (theme editor) */
 html.dc-theme.dc-has-bg .channelContent {

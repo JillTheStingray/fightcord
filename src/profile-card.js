@@ -152,10 +152,11 @@ function cardHtml() {
     return fc.ui.cardHead({
         name: d.me || T('You'), banner: myBanner || banner,
         avatar: fc.ui.avatar(d.me, { size: 80, status: st, ring: 'var(--fc-s0)' }),
-        meta: `<span class="pcSt ${st}">${E(statusText)}</span>`, status: mine && mine.s
+        meta: `<span class="pcSt ${st}">${E(statusText)}</span>`, status: mine && mine.s,
+        rank: (fc.app.userInfo(d.me) || {}).rank || 0
     }) + `<div class="pcBody">${pr ? `<div class="fc-ch-sec">${profBits || (!(mine && mine.s) ? `<div class="pcSetStatus" data-pc="profile">${fc.ui.ic('chat')}${E(T('Set a status'))}</div>` : '')}
         <div class="pcProfRow"><span class="pcShare${shared ? ' on' : ''}">${E(shared ? T('Fightcord players see this') : T('Only you see this'))}</span>${fc.ui.btn('Edit profile', { kind: 'sec', size: 'sm', icon: 'edit', attrs: 'data-pc="profile"' })}</div></div>` : ''}
-        ${stats}
+        ${stats}${meterHtml()}
         ${g && g.summaryHtml ? g.summaryHtml() : ''}
         ${d.friends.length ? `<div class="pcSec"><div class="fc-card-h">${E(T('Friends online'))}</div><div class="pcFriends">${d.friends.slice(0, 6).map(n =>
             `<img src="${E(fc.data.avatarUrl(n, (fc.app.user(n)[1] || {}).gravatar, 64))}" title="${E(n)}" alt="" onerror="this.style.visibility='hidden'">`).join('')}${d.friends.length > 6 ? `<em>+${d.friends.length - 6}</em>` : ''}</div></div>` : ''}
@@ -164,6 +165,15 @@ function cardHtml() {
             <span class="pcSeg"><span class="${d.status !== 'away' ? 'on' : ''}" data-pc="online"><i class="dot on"></i>${E(T('Online'))}</span><span class="${d.status === 'away' ? 'on' : ''}" data-pc="away"><i class="dot away"></i>${E(T('Away'))}</span></span>
             ${fc.ui.btn('', { kind: 'ghost', size: 'sm', icon: 'chart', title: 'Stats', attrs: 'data-pc="stats"' })}${fc.ui.btn('', { kind: 'ghost', size: 'sm', icon: 'users', title: 'Friends', attrs: 'data-pc="friends"' })}${fc.ui.btn('', { kind: 'ghost', size: 'sm', icon: 'gear', title: 'Settings', attrs: 'data-pc="settings"' })}${fc.ui.btn('', { kind: 'ghost', size: 'sm', icon: 'logout', title: 'Log out', cls: 'pcOut', attrs: 'data-pc="logout"' })}
         </div></div>`;
+}
+
+// 4.0: tonight's sets as the match panel's super-meter (layout4.js meterOf), under the numbers
+function meterHtml() {
+    const l3 = mod('layout3'), l4 = mod('layout4'), ms = mod('match-screens');
+    if (!(l3 && l3.is4 && l3.is4()) || !l4 || !l4.meterOf || !ms || !ms.session) return '';
+    const sets = ms.session();
+    if (!sets.length) return '';
+    return `<div class="l4Meter pcMeter" title="${E(T("Tonight's sets"))}"><div class="segs">${l4.meterOf(sets).map(k => `<i class="${k}"></i>`).join('')}</div></div>`;
 }
 
 // the profile editor (3.7, like Discord's): your avatar and banner pictures, theme colours, a frame,

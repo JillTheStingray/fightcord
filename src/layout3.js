@@ -27,6 +27,15 @@ const STATUS = { on: N_('Online'), away: N_('Away'), dnd: N_('Do not disturb') }
 
 /* ---------------------------------------------------------------- pure parts */
 
+// 4.0: which layout -- '4' (the fighting-game client, the default), '3' (Discord 2025) or 'classic'.
+// Before 4.0 there was only enabled: true/false; false still means Classic, true the new default.
+const MODES = { '4': N_('Fightcord 4.0'), '3': N_('Fightcord 3.0'), classic: N_('Classic') };
+const MODE_ORDER = ['4', '3', 'classic'];          // (number-like keys would list 3 before 4)
+function modeOf(c) {
+    if (c && MODES[c.mode]) return c.mode;
+    return c && c.enabled === false ? 'classic' : '4';
+}
+
 // what the title bar says for the view on screen
 //   id: Fightcade's active channel id; name: its full name (game channels)
 function whereLabel(id, name) {
@@ -55,7 +64,8 @@ function mix(a, b, t) {
 
 /* ------------------------------------------------------------------ the parts */
 
-const on = () => !!cfg && cfg.enabled !== false && document.documentElement.classList.contains('dc-layout');
+const on = () => !!cfg && modeOf(cfg) !== 'classic' && document.documentElement.classList.contains('dc-layout');
+const is4 = () => on() && modeOf(cfg) === '4';
 
 let bar = null, panel = null;
 function ensureParts() {
@@ -127,6 +137,7 @@ function update() {
     html.classList.toggle('dc-refresh', live);
     html.classList.toggle('l3-tb', live);
     html.classList.toggle('l3-panel', live);
+    html.classList.toggle('l4', live && modeOf(cfg) === '4');
     Object.keys(DENSITY).forEach(d => html.classList.toggle('dc-dens-' + d, live && cfg.density === d && d !== 'default'));
     if (!live) { removeParts(); return; }
     ensureParts();
@@ -333,12 +344,13 @@ function start(f) {
     store = fc.config('layout3', { enabled: true, density: 'default' });
     cfg = store.data;
     if (!DENSITY[cfg.density]) cfg.density = 'default';
+    cfg.mode = modeOf(cfg);
     fc.ui.style('l3Style', CSS);
     fc.own(() => {
         removeParts();
         fc.ui.style('l3Style', null);
         const html = document.documentElement;
-        ['dc-refresh', 'l3-tb', 'l3-panel', 'l3-panel-right', 'l3-covered', 'l3-panel-mini', 'dc-dens-compact', 'dc-dens-spacious'].forEach(c => html.classList.remove(c));
+        ['dc-refresh', 'l4', 'l3-tb', 'l3-panel', 'l3-panel-right', 'l3-covered', 'l3-panel-mini', 'dc-dens-compact', 'dc-dens-spacious'].forEach(c => html.classList.remove(c));
         html.style.removeProperty('--l3-side');
     });
     fc.watch(update, { selector: '#app' });
@@ -353,10 +365,12 @@ function start(f) {
     fc.settings.block({
         id: 'layout3', section: 'appearance', title: 'Layout', hint: '— how the window is laid out', store, order: 2,
         fields: [
-            { key: 'enabled', type: 'select', label: 'Layout', hint: 'New: like Discord since 2025 (a title bar, your panel at the bottom-left). Classic: the 2.x look',
-                options: [[true, N_('New (Fightcord 3.0)')], [false, N_('Classic')]], onChange: () => update() },
+            { key: 'mode', type: 'select', label: 'Layout', hint: '4.0: a match panel beside the chat, in Fightcord’s own look. 3.0: like Discord since 2025. Classic: the 2.x look',
+                options: MODE_ORDER.map(k => [k, MODES[k]]),
+                // (enabled stays written: an older Fightcord reads only that)
+                onChange: () => { cfg.enabled = cfg.mode !== 'classic'; store.save(); update(); fc.emit('layout:changed', { mode: cfg.mode }); } },
             { key: 'density', type: 'select', label: 'Density', hint: 'How much room messages and the member list get',
-                options: Object.keys(DENSITY).map(k => [k, DENSITY[k]]), show: (d) => d.enabled !== false, onChange: () => update() }
+                options: Object.keys(DENSITY).map(k => [k, DENSITY[k]]), show: (d) => modeOf(d) !== 'classic', onChange: () => update() }
         ]
     });
     update();
@@ -366,8 +380,12 @@ function start(f) {
 const api = {
     update: () => update(),
     active: () => on(),
+    // '4' | '3' | 'classic' (what's chosen), and whether 4.0 is what's on screen
+    mode: () => modeOf(cfg),
+    is4: () => is4(),
+    setMode: (m) => { if (!MODES[m]) return; cfg.mode = m; cfg.enabled = m !== 'classic'; store.save(); update(); fc.settings.refresh('layout3'); fc.emit('layout:changed', { mode: m }); },
     _parts: () => ({ bar, panel })
 };
 
-module.exports = { id: 'layout3', name: 'Fightcord 3.0 layout', needs: ['discord-theme'], start, whereLabel, panelBox, mix, TOP, DENSITY };
+module.exports = { id: 'layout3', name: 'Fightcord layout', needs: ['discord-theme'], start, whereLabel, panelBox, mix, modeOf, MODES, MODE_ORDER, TOP, DENSITY };
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));

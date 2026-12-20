@@ -796,6 +796,19 @@ const CSS = `
 #fcsStats [data-opp] { cursor: pointer; }
 #fcsStats .fcsRow [data-opp]:hover, #fcsStats .fcsSet .o[data-opp]:hover { text-decoration: underline; }
 #fcsStats .fcsBack { margin: 4px 0 8px -8px; }
+/* 4.0: the numbers in the display font, card titles behind the accent bar, the period as square pills */
+html.l4 #fcsStats .fcsBig .v { font: 400 34px/1.05 var(--l4-display); letter-spacing: .03em; }
+html.l4 #fcsStats h4 { position: relative; padding-left: 11px; font: 400 17px/1.25 var(--l4-display); letter-spacing: .03em; }
+html.l4 #fcsStats h4::before { content: ''; position: absolute; left: 0; top: 3px; height: 15px; width: 3px; background: var(--fc-accent); transform: skewX(-12deg); }
+html.l4 #fcsStats h4 small { font-family: var(--fc-font); letter-spacing: 0; }
+html.l4 #fcsStats .fcsSeg { border-radius: 4px; }
+html.l4 #fcsStats .fcsSeg span { border-radius: 2px; }
+html.l4 #fcsStats .fcsSeg span.on { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); }
+html.l4 #fcsStats .fcsHHead { border-radius: 0; clip-path: var(--l4-cut); }
+html.l4 #fcsStats .fcsSessions i.w { background: var(--fc-accent); border-radius: 0; }
+html.l4 #fcsStats .fcsSessions i.l { background: #ff3d5a; }
+html.l4 #fcsStats .fcsBar { border-radius: 0; background: rgba(255,61,90,.35); }
+html.l4 #fcsStats .fcsBar i { background: var(--fc-accent); }
 #fcsStats .fcsHHead { display: flex; align-items: center; flex-wrap: wrap; padding: 18px 20px; border-radius: var(--fc-r3);
     background: linear-gradient(120deg, var(--fc-accent-soft), transparent 70%), var(--fc-s2); }
 #fcsStats .fcsHHead > .fc-avatar { margin-right: 16px; }
