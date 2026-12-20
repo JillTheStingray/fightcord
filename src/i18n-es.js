@@ -2979,6 +2979,12 @@ module.exports = { id: 'i18n-es', name: "Español", start() {}, strings: {
     "Combo recorded: {n} steps": "Combo grabado: {n} pasos",
     "{h} hits. Do another to replace it, or close the emulator": "{h} golpes. Haz otro para reemplazarlo, o cierra el emulador",
     "Best {best} in a row of {goal}. {c} clean of {n} tries": "Mejor: {best} seguidos de {goal}. {c} limpios en {n} intentos",
+    // 4.0.1: the update line in the chat
+    "Tell me in the chat": "Avisarme en el chat",
+    "A line in your chat when a new Fightcord is out, ready or installed, with what’s new (only you see it)": "Una línea en tu chat cuando sale un Fightcord nuevo, cuando está listo o instalado, con las novedades (solo tú la ves)",
+    "You’re on Fightcord {version}": "Estás en Fightcord {version}",
+    "Fightcord {version} is out": "Salió Fightcord {version}",
+    "Preview the line Fightcord puts in your chat for a new version": "Ver la línea que Fightcord pone en tu chat para una versión nueva",
     // 4.0 What's new: combo trials
     'Combo trials for 3rd Strike': 'Trials de combos para 3rd Strike',
     'Build a combo from your character’s moves or record it, practise it in training mode with the steps on screen, and share it in the Community list. Show me plays it once first.': 'Arma un combo con los movimientos de tu personaje o grábalo, practícalo en el modo de entrenamiento con los pasos en pantalla y compártelo en la lista de la Comunidad. «Muéstrame» lo hace una vez primero.',

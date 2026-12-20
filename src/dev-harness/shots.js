@@ -630,6 +630,20 @@ const SCENES = [
         fightcord.modules.get('scout').openCard(nu, { left: 900, right: 900, top: 90, bottom: 90, width: 0, height: 0 });
         await sleep(1200);
         if (!document.querySelector('#fcScoutCard .fcBadge.new, .fcBadge.new')) throw new Error('no New to Fightcord badge on the card');` },
+    // 4.0.1: the update line: a bot line Fightcord draws itself (headline + buttons), only in your chat
+    { name: 'update-line', snap: CHANNEL, run: `
+        const core = fightcord.modules.get('fightcord'), ch = fightcord.app.activeChannelId();
+        core._showUpdateLine('ready', '4.0.1', '> Combo trials: Show me now walks in close for links and light attacks' + String.fromCharCode(10) + String.fromCharCode(10) + '- **Fixes.** Small ones');
+        await sleep(500);
+        if (__spy.bot.length !== 1 || __spy.bot[0][0] !== ch) throw new Error('bot lines: ' + JSON.stringify(__spy.bot));
+        const ul = document.querySelector('.chatContent .messageWrapper.bot.fcUpdLine');
+        if (!ul) throw new Error('the line was not dressed');
+        const box = ul.querySelector('.fcUpdBox');
+        if (!box || !box.querySelector('[data-upd="restart"]') || !box.querySelector('[data-upd="notes"]')) throw new Error('no buttons');
+        if (box.querySelector('.fcUpdTx span').textContent !== 'Combo trials: Show me now walks in close for links and light attacks') throw new Error('headline: ' + box.textContent);
+        const cw = fightcord.app.channelElement(); cw.querySelectorAll('.chatContent, .chatContent *').forEach(el => { if (el.scrollHeight > el.clientHeight + 20) el.scrollTop = el.scrollHeight; });
+        await sleep(300);
+        const r = box.getBoundingClientRect(); window.__crop = [Math.max(0, r.left - 90), Math.max(0, r.top - 160), r.width + 140, r.height + 200].map(Math.round);` },
     { name: 'thanks', snap: CHANNEL, run: `
         fightcord.modules.get('presence')._heard('SomeoneElse1', false); fightcord.modules.get('presence')._heard('SomeoneElse2', true);
         fightcord.modules.get('welcome')._thankYou();

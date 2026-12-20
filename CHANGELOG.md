@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.0.1
+
+> New versions of Fightcord now show up in your chat
+
+- **New versions in your chat:** when a new Fightcord is out, installed, or waiting for a restart, a line in the chat
+  of the channel you're looking at says so, with what's new in one line, a What's new button and, when it's waiting,
+  Restart Fightcade. Only you see it, once per version, and never during a match. Settings → Updates → Tell me in
+  the chat turns it off.
+
 ## 4.0.0
 
 - **A new layout: a match panel beside the chat.** Every game channel now has a panel on the right with what you

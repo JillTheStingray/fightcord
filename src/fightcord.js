@@ -24,8 +24,9 @@ const MANIFEST = path.join(DIR, 'fightcord.json');
 const STATE_PATH = path.join(DIR, 'fightcord-state.json');
 const RPC_CONFIG = path.join(DIR, 'discord-rpc-config.json');
 const REPO = 'JillTheStingray/fightcord';
-const E = (s) => fc.fmt.esc(s);
-const T = (s, v) => fc.t(s, v);
+// (before start(), e.g. in the tests: plain escaping, English with {placeholders} filled)
+const E = (s) => fc ? fc.fmt.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const T = (s, v) => fc ? fc.t(s, v) : String(s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? v[k] : m));
 T.plural = (n, one, many, v) => fc.t.plural(n, one, many, v);
 const ET = (s, v) => fc.fmt.esc(fc.t(s, v));
 const N_ = (s) => s;          // translated where shown
@@ -293,7 +294,8 @@ function paneHtml(id) {
             <div class="fcordBtns">${fc.ui.btn('Check for updates', { icon: 'refresh', act: 'check' })}
                 ${L && newer(L.version, version()) && !state.ready ? fc.ui.btn(T('Install {version}', { version: L.version }), { kind: 'success', icon: 'download', act: 'install' }) : ''}
                 ${state.ready ? fc.ui.btn('Restart Fightcade', { kind: 'sec', icon: 'refresh', act: 'restart' }) : ''}</div>
-            <div class="fc-set">${toggle(ET('Update automatically'), ET('When Fightcade starts, and once a day while it’s open'), state.autoInstall, 'data-state="autoInstall"')}</div>
+            <div class="fc-set">${toggle(ET('Update automatically'), ET('When Fightcade starts, and once a day while it’s open'), state.autoInstall, 'data-state="autoInstall"')}
+            ${toggle(ET('Tell me in the chat'), ET('A line in your chat when a new Fightcord is out, ready or installed, with what’s new (only you see it)'), state.updateLine !== false, 'data-state="updateLine"')}</div>
             ${L && L.notes ? `<h3>${ET('What’s new in {version}', { version: L.version })}</h3><div class="fcordNotes">${notesHtml(L.notes)}</div>` : ''}
             <p class="lead small">${ET('Updates come straight from Fightcord’s releases on GitHub and are checked against a checksum before anything is installed. You never need to download the installer again.')}</p>`;
     }
@@ -702,15 +704,98 @@ let busy = false;
 // the release notes (Markdown from the changelog): bold, and "- " bullets
 function notesHtml(md) {
     const lines = String(md || '').replace(/\r/g, '').split('\n');
-    let html = '', item = '';
+    let html = '', item = '', lead = '';
     const flush = () => { if (item) html += '<li>' + E(item).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>') + '</li>'; item = ''; };
     lines.forEach(l => {
+        if (/^\s*>/.test(l)) { flush(); if (!lead) lead = headlineOf(l); return; }   // the release's headline (4.0.1)
         if (/^\s*- /.test(l)) { flush(); item = l.replace(/^\s*- /, ''); }
         else if (l.trim()) item = item ? item + ' ' + l.trim() : l.trim();
         else flush();
     });
     flush();
-    return html ? '<ul>' + html + '</ul>' : '';
+    return (lead ? '<p class="fcordLead"><b>' + E(lead) + '</b></p>' : '') + (html ? '<ul>' + html + '</ul>' : '');
+}
+
+/* ------------------------------------------- the update line in your chat (4.0.1) */
+// Like the newcomer line: Fightcord adds it to the chat of the channel you're looking at, only you see it,
+// nothing is sent. Fightcord draws it (headline + buttons), so Fightcade's chat formatting never touches it.
+
+// a release's headline: its notes' first "> " line, else the first bold item ("A new layout")
+function headlineOf(md) {
+    const lines = String(md || '').replace(/\r/g, '').split('\n');
+    const q = lines.find(l => /^\s*>\s*\S/.test(l));
+    let h = q ? q.replace(/^\s*>\s*/, '') : ((lines.find(l => /^\s*- \*\*/.test(l)) || '').match(/\*\*(.+?)\*\*/) || ['', ''])[1];
+    h = h.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\*\*|__|`/g, '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().replace(/[.:]$/, '');
+    return h.length > 140 ? h.slice(0, 139).trim() + '…' : h;
+}
+// ready: installed, a restart finishes it · now: it updated itself when Fightcade started · out: there, not installed
+const LINE_RANK = { out: 1, ready: 2, now: 3 };
+function updateLine(kind, version, md) {
+    const sub = headlineOf(md);
+    const head = kind === 'ready' ? T('Fightcord {version} is ready', { version })
+        : kind === 'now' ? T('You’re on Fightcord {version}', { version }) : T('Fightcord {version} is out', { version });
+    // what goes into Fightcade's chat: plain, no characters its chat would turn into markup
+    return { kind, version, head, sub, text: ('📣 ' + head + (sub ? ': ' + sub : '')).replace(/[<>]/g, '') };
+}
+// once per version and kind (a later kind of the same version may still come: out -> ready)
+function lineDue(seen, kind, version) {
+    const was = (seen || {})[version];
+    return !was || (LINE_RANK[kind] || 0) > (LINE_RANK[was] || 0);
+}
+let pendingLine = null;
+const lineTexts = new Map();
+function queueLine(kind, version, md) {
+    if (state.updateLine === false || !version || !lineDue(state.lineSeen, kind, version)) return false;
+    pendingLine = updateLine(kind, version, md);
+    showUpdateLine();
+    return true;
+}
+function showUpdateLine() {
+    if (!pendingLine || state.updateLine === false || typeof document === 'undefined') return;
+    try { if (fc.app.inMatch()) return; } catch (e) { /* no app yet */ }
+    const ch = fc.app.activeChannelId && fc.app.activeChannelId();
+    const r = fc.app.root && fc.app.root();
+    const comp = ch && r && typeof r.getChannelComponentById === 'function' ? r.getChannelComponentById(ch) : null;
+    const chat = comp && comp.$refs && comp.$refs.chat;
+    if (!chat || typeof chat.addBotMessage !== 'function') return;   // no channel open yet: when you open one
+    const L = pendingLine;
+    try { chat.addBotMessage(L.text); } catch (e) { fc.log('update line failed', e.message); return; }
+    pendingLine = null;
+    lineTexts.set(L.text, L);
+    if (!L.preview) {
+        state.lineSeen = state.lineSeen || {};
+        state.lineSeen[L.version] = L.kind;
+        // versions older than the one running can't be announced again
+        Object.keys(state.lineSeen).forEach(v => { if (UPD() && UPD().newer(version(), v)) delete state.lineSeen[v]; });
+        saveState();
+    }
+    setTimeout(dressLines, 60);
+}
+// Fightcade's grey bot line -> Fightcord's own: the icon, the headline as written, and buttons
+function dressLines() {
+    if (!lineTexts.size || typeof document === 'undefined') return;
+    document.querySelectorAll('.chatContent .messageWrapper.bot:not(.fcUpdLine)').forEach(w => {
+        const L = lineTexts.get(w.textContent.trim());
+        if (!L) return;
+        w.classList.add('fcUpdLine');
+        const box = document.createElement('div');
+        box.className = 'fcUpdBox';
+        const act = L.kind === 'ready' ? fc.ui.btn('Restart Fightcade', { kind: 'success', size: 'sm', icon: 'refresh', attrs: 'data-upd="restart"' })
+            : L.kind === 'out' && !state.ready ? fc.ui.btn(T('Install {version}', { version: L.version }), { kind: 'success', size: 'sm', icon: 'download', attrs: 'data-upd="install"' }) : '';
+        box.innerHTML = `<span class="fcUpdIc">${fc.ui.icon('download')}</span>
+            <div class="fcUpdTx"><b>${E(L.head)}</b>${L.sub ? `<span>${E(L.sub)}</span>` : ''}</div>
+            <div class="fcUpdBtns">${act}${fc.ui.btn('What’s new', { kind: 'sec', size: 'sm', attrs: 'data-upd="notes"' })}</div>`;
+        box.addEventListener('mousedown', (e) => e.stopPropagation());
+        box.addEventListener('click', (e) => {
+            const b = e.target.closest('[data-upd]');
+            if (!b) return;
+            e.stopPropagation();
+            if (b.dataset.upd === 'restart') restartFightcade(true);
+            else if (b.dataset.upd === 'install') { open('updates'); checkUpdates('install'); }
+            else open('updates');
+        });
+        w.appendChild(box);
+    });
 }
 
 async function checkUpdates(manual) {
@@ -724,6 +809,7 @@ async function checkUpdates(manual) {
     state.lastCheck = fresh.lastCheck; state.latest = fresh.latest;
     if (r.installed) {
         state.ready = r.version;
+        queueLine('ready', r.version, r.latest && r.latest.notes);
         state.status = T('Fightcord {version} is installed — restart Fightcade to finish.', { version: r.version });
         fc.ui.toast(T('Fightcord {version} is ready', { version: r.version }), { icon: 'download', kind: 'success', ms: 20000,
             sub: T('Restart Fightcade to finish updating.'), actions: [{ label: T('Restart now'), kind: 'success', fn: () => restartFightcade(true) }, { label: T('What’s new'), fn: () => open('updates') }] });
@@ -732,6 +818,7 @@ async function checkUpdates(manual) {
             : T('Couldn’t check for updates ({error}). It tries again tomorrow.', { error: r.error });
     } else if (r.available) {
         state.status = T('Fightcord {version} is available.', { version: r.latest.version });
+        queueLine('out', r.latest.version, r.latest.notes);
     } else if (!state.ready) {
         state.status = r.latest ? T('Up to date.') : T('No release published yet — you have the newest Fightcord.');
     }
@@ -775,6 +862,21 @@ const CSS = `
 @keyframes fcordUpdPulse { 0% { box-shadow: 0 0 0 0 rgba(35,165,90,.6); } 70%, 100% { box-shadow: 0 0 0 10px rgba(35,165,90,0); } }
 .fcordNotes ul { margin: 0; padding-left: 20px; list-style: disc outside; white-space: normal; }
 .fcordNotes li { margin-bottom: 8px; }
+.fcordNotes .fcordLead { margin: 0 0 10px; color: var(--fc-head); }
+/* the update line (4.0.1): Fightcade's bot line, drawn by Fightcord (beats the theme's plain system line) */
+html body .chatContent .messageWrapper.bot.fcUpdLine:not(.chat):not(.motd), html.dc-layout body .chatContent .messageWrapper.bot.fcUpdLine:not(.chat):not(.motd) {
+    margin: 8px 48px 4px 72px !important; padding: 0 !important; background: none !important; box-shadow: none !important; font-style: normal !important; }
+html body .chatContent .messageWrapper.bot.fcUpdLine > :not(.fcUpdBox) { display: none !important; }
+html body .chatContent .messageWrapper.bot.fcUpdLine::before, html body .chatContent .messageWrapper.bot.fcUpdLine::after { display: none !important; }
+.fcUpdBox { display: flex; align-items: center; padding: 8px 12px; border-radius: var(--fc-r2); white-space: normal;
+    background: var(--fc-s2); box-shadow: inset 3px 0 0 var(--fc-accent), inset 0 0 0 1px var(--fc-divider); }
+.fcUpdIc { flex: none; display: flex; color: var(--fc-accent); margin-right: 10px; }
+.fcUpdIc .fc-ic { width: 18px; height: 18px; }
+.fcUpdTx { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.fcUpdTx b { color: var(--fc-head); font-weight: 700; font-size: var(--fc-fs-md); }
+.fcUpdTx span { color: var(--fc-text); font-size: var(--fc-fs-ui); }
+.fcUpdBtns { flex: none; display: flex; margin-left: 12px; }
+.fcUpdBtns .fc-btn + .fc-btn { margin-left: 6px; }
 .fcordNotes code { padding: 0 4px; border-radius: 3px; background: var(--fc-s1); font-size: 13px; }
 /* 3.3: a floating window over the dimmed app (the title bar stays in view) */
 #fcordModal { position: fixed; top: 0; left: 0; right: 0; bottom: 0; z-index: var(--fc-z-modal); display: flex; align-items: center; justify-content: center;
@@ -936,16 +1038,18 @@ function onKeyDown(e) {
 
 function start(f) {
     fc = f;
-    state = Object.assign({ autoInstall: true, lastCheck: 0, latest: null, status: '', ready: '' }, readJson(STATE_PATH, {}));
+    state = Object.assign({ autoInstall: true, lastCheck: 0, latest: null, status: '', ready: '', updateLine: true, lineSeen: {} }, readJson(STATE_PATH, {}));
     // already running the version that was waiting for a restart
     if (state.ready && !(UPD() && UPD().newer(state.ready, version()))) { state.ready = ''; state.status = T('Up to date.'); }
     const just = state.justUpdated;
     if (just) {
         delete state.justUpdated;
         state.status = T('Updated to Fightcord {version} when Fightcade started.', { version: just.version });
-        if (Date.now() - (just.at || 0) < 10 * 60000) setTimeout(() => fc.ui.toast(T('Fightcord updated to {version}', { version: just.version }),
+        const notes = state.latest && state.latest.version === just.version ? state.latest.notes : '';
+        if (Date.now() - (just.at || 0) < 10 * 60000 && !queueLine('now', just.version, notes)) setTimeout(() => fc.ui.toast(T('Fightcord updated to {version}', { version: just.version }),
             { icon: 'download', kind: 'success', ms: 9000, sub: T('It updated itself while Fightcade started.'), actions: [{ label: T('What’s new'), fn: () => open('updates') }] }), 6000);
     }
+    if (state.ready) queueLine('ready', state.ready, state.latest && state.latest.version === state.ready ? state.latest.notes : '');
     saveState();
     window.__fcordCoreLoaded = true;
     fc.ui.style('fcordStyle', CSS);
@@ -984,6 +1088,15 @@ function start(f) {
     });
     fc.watch(decorateFcSettings, { selector: '.settingsWrapper' });
     fc.watch(refreshUpdateButton, { selector: '.mainToolbar' });
+    // the update line: when a channel is open (and no match is on), and dressed again when the chat redraws
+    fc.tick(showUpdateLine, 3000);
+    fc.watch(dressLines, { selector: '.chatContent .messageWrapper.bot' });
+    fc.cmd('update-line', 'Preview the line Fightcord puts in your chat for a new version', () => {
+        const L = state.latest || {};
+        pendingLine = updateLine(state.ready ? 'ready' : 'now', L.version || version(), L.notes || '');
+        pendingLine.preview = true;
+        showUpdateLine();
+    });
     // the loader checked at startup; for long sessions, once a day after that
     fc.tick(() => { if (state.autoInstall && Date.now() - (state.lastCheck || 0) > 20 * 3600000) checkUpdates(false); }, 15 * 60000, { whileHidden: true });
     setTimeout(() => { if (Date.now() - (state.lastCheck || 0) > 20 * 3600000) checkUpdates(false); }, 20000);
@@ -1001,6 +1114,8 @@ const api = {
     _notesHtml: (md) => notesHtml(md),
     _refreshUpdateButton: () => refreshUpdateButton(),
     _checkUpdates: (m) => checkUpdates(m),
+    // the harness: show the update line now (marks nothing as announced)
+    _showUpdateLine: (kind, v, md) => { pendingLine = Object.assign(updateLine(kind, v, md), { preview: true }); showUpdateLine(); },
     _state: () => state,
     _search: (q) => runSearch(q),
     // 4.0: a section, scrolled to the block / setting whose text has this in it (the quick switcher)
@@ -1010,5 +1125,6 @@ const api = {
 // (the tests)
 module.exports._setup = { setupPayload, encodeSetup, decodeSetup, setupDiff, setupSafe, SETUP_IDS };
 module.exports._groups = { groupPlugins, PLUGIN_GROUPS, PLUGINS };
+module.exports._updateLine = { headlineOf, updateLine, lineDue, notesHtml: (md) => notesHtml(md) };
 module.exports = Object.assign(module.exports, { id: 'fightcord', name: 'Fightcord settings & updates', essential: true, start });
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));
