@@ -1,4 +1,8 @@
-# Fightcord on Linux
+# Fightcord on Linux (beta)
+
+Contributed by [lordra9-svg](https://github.com/lordra9-svg) in [pull request #3](https://github.com/JillTheStingray/fightcord/pull/3). It is tested against the
+official Linux tarball's folders, but not yet in a real Fightcade session, so please
+[open an issue](https://github.com/JillTheStingray/fightcord/issues) if something doesn't work.
 
 Fightcade for Linux is the same app underneath: the official tarball from
 [fightcade.com/download/linux](https://www.fightcade.com/download/linux) ships the same
@@ -45,6 +49,7 @@ Options: `--root=<folder>`, `--log=<file>`, `--yes`, `--force`, `--help`.
 | Emulator detection | Reads `/proc` (or `ps`) instead of `tasklist`, so a running Wine `fcadefbneo.exe` is still recognised and Fightcord will not offer to restart mid-match |
 | Discord status | Uses the `discord-ipc-*` socket in `$XDG_RUNTIME_DIR`; process detection is ported. If Discord itself is a Flatpak, its socket may live in another sandbox and the status stays offline |
 | Fight stats (parries, supers, perfect rounds) | **Off.** The reader compiles C# with Windows PowerShell and reads the emulator's Windows process memory; there is no equivalent on Linux yet. Training goals still work for every other goal type, and the goals screen says why 3rd Strike goals are unavailable |
+| Names in the game picture | **Off.** Like the fight-stats reader, the helper that follows the emulator's window is C# compiled by Windows PowerShell. Settings says so instead of showing a switch that does nothing |
 | Everything else | The UI, chat, Discover, stats, lobbies, voice, uploads and the updater are plain JavaScript inside Fightcade's Electron app and are unchanged |
 
 Settings, match history and sounds stay in `inject/fightcord/`, next to the modules, exactly as on
@@ -69,6 +74,10 @@ same way as into the tarball, and it maps `/var/data/...` to
 `/var/data`. Until then, use the official tarball.
 
 ## Build
+
+The release build on Windows (`build.ps1`) writes the Linux tarball too, with
+`installer/linux/make-tar.js` (it sets `install.sh`'s execute bit, which Windows can't). On Linux or
+macOS:
 
 ```sh
 ./build.sh

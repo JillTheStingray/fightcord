@@ -19,16 +19,18 @@ using System.Drawing.Drawing2D;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Net;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
+using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Fightcord Setup")]
 [assembly: AssemblyProduct("Fightcord")]
-[assembly: AssemblyVersion("3.12.1.0")]
-[assembly: AssemblyFileVersion("3.12.1.0")]
+[assembly: AssemblyVersion("4.0.2.0")]
+[assembly: AssemblyFileVersion("4.0.2.0")]
 
 namespace Fightcord
 {
@@ -36,6 +38,8 @@ namespace Fightcord
     {
         // No arguments: the setup window. For scripts and testing:
         //   FightcordSetup.exe --root=<Fightcade folder> --install | --uninstall [--restore] [--log=<file>]
+        //   FightcordSetup.exe --root=<where Fightcade should end up> --get-fightcade [--fightcade-url=http://127.0.0.1:...]
+        //     (--fightcade-url is for tests only and only takes a loopback address)
         [STAThread]
         static int Main(string[] args)
         {
@@ -46,6 +50,12 @@ namespace Fightcord
                 if (a.StartsWith("--root=")) rootArg = a.Substring(7).Trim('"');
                 else if (a == "--install") mode = "install";
                 else if (a == "--uninstall") mode = "uninstall";
+                else if (a == "--get-fightcade") mode = "get";
+                else if (a.StartsWith("--fightcade-url="))
+                {
+                    Uri u;
+                    if (Uri.TryCreate(a.Substring(16).Trim('"'), UriKind.Absolute, out u) && u.IsLoopback) SetupForm.FightcadeUrl = u.ToString();
+                }
                 else if (a == "--restore") restore = true;
                 else if (a.StartsWith("--log=")) logFile = a.Substring(6).Trim('"');
                 else if (a.StartsWith("--lang=")) L.Lang = L.Pick(a.Substring(7));
@@ -462,14 +472,17 @@ namespace Fightcord
     {
         System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer { Interval = 15 };
         float pos;
-        int state;          // 0 idle, 1 busy, 2 done, 3 failed
+        int state;          // 0 idle, 1 busy, 2 done, 3 failed, 4 filling (a download)
+        float frac;
         public Progress()
         {
             Height = 4;
             timer.Tick += delegate { pos += 0.012f; if (pos > 1.4f) pos = -0.4f; Invalidate(); };
         }
         public void Busy() { state = 1; pos = -0.4f; timer.Start(); Invalidate(); }
+        public void Fill(float f) { timer.Stop(); state = 4; frac = Math.Max(0, Math.Min(1, f)); Invalidate(); }
         public void Finish(bool ok) { timer.Stop(); state = ok ? 2 : 3; Invalidate(); }
+        public void Clear() { timer.Stop(); state = 0; Invalidate(); }
         protected override void OnPaint(PaintEventArgs e)
         {
             Graphics g = e.Graphics;
@@ -479,7 +492,7 @@ namespace Fightcord
             RectangleF r = new RectangleF(0, 0, Width, Height);
             using (GraphicsPath track = Theme.Round(r, Height / 2f))
             using (SolidBrush b = new SolidBrush(Theme.Card)) g.FillPath(b, track);
-            RectangleF bar = state == 1 ? new RectangleF(Width * pos, 0, Width * 0.4f, Height) : r;
+            RectangleF bar = state == 1 ? new RectangleF(Width * pos, 0, Width * 0.4f, Height) : state == 4 ? new RectangleF(0, 0, Width * frac, Height) : r;
             bar.Intersect(r);
             if (bar.Width < 1) return;
             Color a = state == 3 ? Theme.Red : Theme.Cyan, b2 = state == 3 ? Theme.Red : Theme.Violet;
@@ -510,11 +523,16 @@ namespace Fightcord
 
     class SetupForm : Form
     {
-        const string Version = "4.0.1";
+        const string Version = "4.0.2";
         const string ReleasesUrl = "https://github.com/JillTheStingray/fightcord/releases/latest";
         const string Marker = "/* Fightcord loader */";
+        // Fightcade's own download link (www.fightcade.com/download -> the Windows button); it
+        // redirects to web.fightcade.com/download/Fightcade-win32-latest.exe, Fightcade's setup.
+        public static string FightcadeUrl = "https://www.fightcade.com/download/windows";
 
         string root;               // ...\Fightcade
+        string rootHint;           // --root that wasn't a Fightcade folder (yet): the only place looked at
+        volatile bool getting, cancelGet;
         PathView pathBox;
         StatusView status;
         TextBox log;
@@ -611,7 +629,12 @@ namespace Fightcord
             installBtn = new GButton(L.T("Install"), ButtonKind.Primary) { Location = new Point(X, 500), Size = new Size(200, 48) };
             launchBtn = new GButton(L.T("Open Fightcade"), ButtonKind.Ghost) { Location = new Point(X + 212, 500), Size = new Size(158, 48) };
             uninstallBtn = new GButton(L.T("Uninstall"), ButtonKind.Danger) { Location = new Point(X + 382, 500), Size = new Size(118, 48) };
-            installBtn.Click += delegate { if (installBtn.Enabled) Run(DoInstall); };
+            installBtn.Click += delegate
+            {
+                if (!installBtn.Enabled) return;
+                if (getting) { cancelGet = true; return; }
+                if (root == null) GetFightcade(); else Run(DoInstall);
+            };
             uninstallBtn.Click += delegate { if (uninstallBtn.Enabled) Run(DoUninstall); };
             launchBtn.Click += delegate { if (launchBtn.Enabled) Launch(); };
             Controls.Add(installBtn); Controls.Add(launchBtn); Controls.Add(uninstallBtn);
@@ -628,9 +651,20 @@ namespace Fightcord
 
             this.headless = headless;
             root = rootArg != null ? RootFrom(rootArg) : FindFightcade();
+            if (root == null && rootArg != null) rootHint = rootArg;
             Refresh2();
             if (!headless) Log(L.T("Ready."));
+            // installed Fightcade by hand while this window waited? look again when it comes back
+            Activated += delegate
+            {
+                if (root != null || getting || progress == null) return;
+                root = Find();
+                if (root != null) Refresh2();
+            };
         }
+
+        // a folder given with --root is the only place looked at
+        string Find() { return rootHint != null ? RootFrom(rootHint) : FindFightcade(); }
 
         // fade in
         protected override void OnShown(EventArgs e)
@@ -648,9 +682,13 @@ namespace Fightcord
             int code = 0;
             try
             {
-                if (root == null) throw new Exception(L.T("Fightcade folder not found"));
-                if (FightcadeRunning()) throw new Exception(L.T("Fightcade is running - close it first"));
-                if (mode == "install") DoInstall(); else DoUninstall();
+                if (mode == "get") { GetFightcadeWork(); if (root == null) code = 1; }
+                else
+                {
+                    if (root == null) throw new Exception(L.T("Fightcade folder not found"));
+                    if (FightcadeRunning()) throw new Exception(L.T("Fightcade is running - close it first"));
+                    if (mode == "install") DoInstall(); else DoUninstall();
+                }
             }
             catch (Exception ex) { Log("ERROR " + ex.Message); code = 1; }
             if (logFile != null) File.WriteAllText(logFile, headlessLog.ToString());
@@ -704,6 +742,19 @@ namespace Fightcord
                 Path.Combine(home, "Desktop", "Fightcade"),
                 @"C:\Fightcade", @"C:\Fightcade2", @"D:\Fightcade", @"C:\Games\Fightcade", @"D:\Games\Fightcade"
             };
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (!string.IsNullOrEmpty(local)) tries.Add(Path.Combine(local, "Programs", "Fightcade"));
+            foreach (Environment.SpecialFolder pf in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86 })
+            {
+                string d = Environment.GetFolderPath(pf);
+                if (!string.IsNullOrEmpty(d)) tries.Add(Path.Combine(d, "Fightcade"));
+            }
+            // where a Fightcade setup said it installed to (Apps & features)
+            foreach (string loc in InstallLocations())
+            {
+                tries.Insert(0, loc);
+                tries.Insert(1, Path.Combine(loc, "Fightcade"));
+            }
             // a running Fightcade knows where it lives
             foreach (Process p in Process.GetProcessesByName("fc2-electron"))
             {
@@ -711,6 +762,45 @@ namespace Fightcord
             }
             foreach (string t in tries) { string r = RootFrom(t); if (r != null) return r; }
             return null;
+        }
+
+        static List<string> InstallLocations()
+        {
+            List<string> found = new List<string>();
+            const string key = @"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+            foreach (RegistryKey hive in new[] { Registry.CurrentUser, Registry.LocalMachine })
+            foreach (RegistryView view in new[] { RegistryView.Registry64, RegistryView.Registry32 })
+            {
+                try
+                {
+                    using (RegistryKey baseKey = RegistryKey.OpenBaseKey(hive == Registry.CurrentUser ? RegistryHive.CurrentUser : RegistryHive.LocalMachine, view))
+                    using (RegistryKey un = baseKey.OpenSubKey(key))
+                    {
+                        if (un == null) continue;
+                        foreach (string name in un.GetSubKeyNames())
+                        {
+                            using (RegistryKey app = un.OpenSubKey(name))
+                            {
+                                if (app == null) continue;
+                                string shown = app.GetValue("DisplayName") as string;
+                                string loc = app.GetValue("InstallLocation") as string;
+                                if (shown == null || shown.IndexOf("Fightcade", StringComparison.OrdinalIgnoreCase) < 0) continue;
+                                if (string.IsNullOrEmpty(loc))
+                                {
+                                    // no InstallLocation: the uninstaller usually sits in the Fightcade folder
+                                    string un2 = (app.GetValue("UninstallString") as string ?? "").Trim();
+                                    Match m = Regex.Match(un2, "^\"([^\"]+)\"|^(\\S+)");
+                                    string exe = m.Success ? (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value) : "";
+                                    try { if (exe.Length > 0) loc = Path.GetDirectoryName(exe); } catch { }
+                                }
+                                if (!string.IsNullOrEmpty(loc) && !found.Contains(loc)) found.Add(loc.Trim().Trim('"'));
+                            }
+                        }
+                    }
+                }
+                catch { }
+            }
+            return found;
         }
 
         void Browse()
@@ -791,10 +881,13 @@ namespace Fightcord
             pathBox.Text = root ?? L.T("Not found \u2014 click Browse");
             if (root == null)
             {
-                lines.Add(new KeyValuePair<char, string>('!', L.T("Fightcade wasn't found automatically.")));
-                lines.Add(new KeyValuePair<char, string>('i', L.T("Click Browse and pick the folder with Fightcade2.exe in it.")));
+                lines.Add(new KeyValuePair<char, string>('!', L.T("Fightcade wasn't found on this PC.")));
+                lines.Add(new KeyValuePair<char, string>('i', L.T("Get Fightcade downloads its setup from fightcade.com and opens it.")));
+                lines.Add(new KeyValuePair<char, string>('i', L.T("Already have it? Click Browse and pick the folder with Fightcade2.exe.")));
                 status.SetLines(lines);
-                installBtn.Enabled = uninstallBtn.Enabled = launchBtn.Enabled = false;
+                installBtn.Text = L.T("Get Fightcade");
+                installBtn.Enabled = true;
+                uninstallBtn.Enabled = launchBtn.Enabled = false;
                 return;
             }
             string v = InstalledVersion();
@@ -829,6 +922,157 @@ namespace Fightcord
             if (exe == null) return;
             try { Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = root, UseShellExecute = true }); }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "Fightcord"); }
+        }
+
+        // ------------------------------------------------------- getting Fightcade
+
+        // No Fightcade on this PC: download Fightcade's own setup and open it. The person goes
+        // through Fightcade's setup as usual (its folder, its terms); afterwards we look again.
+        void GetFightcade()
+        {
+            DialogResult ok = MessageBox.Show(this,
+                L.T("Fightcord needs Fightcade.\n\nDownload Fightcade's setup from fightcade.com and open it? Fightcade's own setup takes it from there; come back here afterwards to install Fightcord."),
+                "Fightcord", MessageBoxButtons.OKCancel, MessageBoxIcon.Question);
+            if (ok != DialogResult.OK) return;
+            getting = true; cancelGet = false; failed = false;
+            browseBtn.Enabled = uninstallBtn.Enabled = launchBtn.Enabled = false;
+            installBtn.Text = L.T("Cancel");
+            log.Clear();
+            progress.Fill(0);
+            Thread t = new Thread(delegate ()
+            {
+                try { GetFightcadeWork(); }
+                catch (Exception ex) { failed = true; Log("\u2716 " + ex.Message); }
+                BeginInvoke(new Action(delegate
+                {
+                    getting = false;
+                    if (root != null || failed) progress.Finish(root != null); else progress.Clear();
+                    browseBtn.Enabled = true;
+                    Refresh2();
+                    if (root != null) { Activate(); }
+                }));
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        void ShowDownload(long got, long total)
+        {
+            if (headless) return;
+            BeginInvoke(new Action(delegate
+            {
+                List<KeyValuePair<char, string>> lines = new List<KeyValuePair<char, string>>();
+                string mb = total > 0 ? L.F("{0} of {1} MB", got / 1048576, total / 1048576) : L.F("{0} MB", got / 1048576);
+                lines.Add(new KeyValuePair<char, string>('i', L.T("Downloading Fightcade's setup from fightcade.com") + " \u2014 " + mb));
+                lines.Add(new KeyValuePair<char, string>('i', L.T("Click Cancel to stop.")));
+                status.SetLines(lines);
+                if (total > 0) progress.Fill((float)got / total);
+            }));
+        }
+
+        void ShowRunning()
+        {
+            if (headless) return;
+            BeginInvoke(new Action(delegate
+            {
+                List<KeyValuePair<char, string>> lines = new List<KeyValuePair<char, string>>();
+                lines.Add(new KeyValuePair<char, string>('y', L.T("Downloaded.")));
+                lines.Add(new KeyValuePair<char, string>('i', L.T("Fightcade's setup is open: finish it there.")));
+                lines.Add(new KeyValuePair<char, string>('i', L.T("This window finds Fightcade when its setup closes.")));
+                status.SetLines(lines);
+                installBtn.Enabled = false;
+                progress.Busy();
+            }));
+        }
+
+        void GetFightcadeWork()
+        {
+            ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072;   // TLS 1.2 (.NET 4.0 defaults lack it)
+            string dir = Path.Combine(Path.GetTempPath(), "Fightcord");
+            Directory.CreateDirectory(dir);
+            string file = Path.Combine(dir, "Fightcade-setup.exe");
+            string part = file + ".part";
+            try { File.Delete(part); } catch { }
+
+            Log(L.T("Downloading Fightcade's setup from fightcade.com"));
+            HttpWebRequest req = (HttpWebRequest)WebRequest.Create(FightcadeUrl);
+            req.UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) FightcordSetup/" + Version;
+            req.AllowAutoRedirect = true;
+            req.Timeout = 30000;
+            req.ReadWriteTimeout = 30000;
+            long total, got = 0;
+            using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+            {
+                // only Fightcade's own site (a test run may point at this PC)
+                Uri u = res.ResponseUri;
+                bool fightcade = u.Scheme == "https" && (u.Host == "fightcade.com" || u.Host.EndsWith(".fightcade.com"));
+                if (!fightcade && !u.IsLoopback) throw new Exception(L.F("The download went somewhere unexpected ({0}), so it was stopped.", u.Host));
+                total = res.ContentLength;
+                Log(u.Host + "  " + Path.GetFileName(u.AbsolutePath) + (total > 0 ? "  (" + (total / 1048576) + " MB)" : ""));
+                using (Stream s = res.GetResponseStream())
+                using (FileStream f = new FileStream(part, FileMode.Create, FileAccess.Write))
+                {
+                    byte[] buf = new byte[1 << 16];
+                    int n, tick = Environment.TickCount;
+                    while ((n = s.Read(buf, 0, buf.Length)) > 0)
+                    {
+                        if (cancelGet) break;
+                        f.Write(buf, 0, n);
+                        got += n;
+                        if (Environment.TickCount - tick > 150) { tick = Environment.TickCount; ShowDownload(got, total); }
+                    }
+                }
+            }
+            if (cancelGet)
+            {
+                try { File.Delete(part); } catch { }
+                Log(L.T("Download cancelled."));
+                return;
+            }
+            ShowDownload(got, total);
+            if (total > 0 && got != total) { try { File.Delete(part); } catch { } throw new Exception(L.T("The download didn't finish. Check your connection and try again.")); }
+            using (FileStream f = File.OpenRead(part))
+            {
+                if (f.Length < 2 || f.ReadByte() != 'M' || f.ReadByte() != 'Z')
+                {
+                    f.Close(); try { File.Delete(part); } catch { }
+                    throw new Exception(L.T("What came back isn't a Windows setup, so it wasn't opened. Try again later or get Fightcade from fightcade.com."));
+                }
+            }
+            try { File.Delete(file); } catch { }
+            File.Move(part, file);
+            try
+            {
+                string by = System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(file).Subject;
+                Match cn = Regex.Match(by, "CN=([^,]+)");
+                Log(L.F("Signed by {0}", cn.Success ? cn.Groups[1].Value.Trim('"') : by));
+            }
+            catch { }
+
+            Log(L.T("Opening Fightcade's setup"));
+            ShowRunning();
+            try
+            {
+                using (Process p = Process.Start(new ProcessStartInfo(file) { UseShellExecute = true, WorkingDirectory = dir }))
+                {
+                    if (p != null) p.WaitForExit();
+                }
+            }
+            catch (System.ComponentModel.Win32Exception ex)
+            {
+                if (ex.NativeErrorCode == 1223) { Log(L.T("Fightcade's setup was cancelled.")); return; }   // said no to Windows' prompt
+                throw;
+            }
+            finally
+            {
+                // the setup copied itself out; ours can go (a few tries: Windows may still hold it)
+                for (int i = 0; i < 10 && File.Exists(file); i++) { try { File.Delete(file); } catch { Thread.Sleep(300); } }
+            }
+
+            // some setups finish while their last step still runs: give the files a moment to land
+            for (int i = 0; i < 20 && root == null; i++) { root = Find(); if (root == null) Thread.Sleep(500); }
+            if (root != null) Log(L.F("Fightcade found: {0}", root));
+            else Log(L.T("Fightcade's setup closed, but Fightcade wasn't found. If you installed it, click Browse and pick its folder."));
         }
 
         // ----------------------------------------------------------------- running
@@ -869,7 +1113,8 @@ namespace Fightcord
 
         // ----------------------------------------------------------------- install
 
-        // our plugins' data files, which move from inject\plugins\ to inject\fightcord\
+        // our old plugins' data files, which move from inject\plugins\ to inject\fightcord\ on install
+        // (uninstall keeps every *.json in inject\fightcord\ instead, so this list can stay as it is)
         static readonly string[] DataFiles = {
             "chat-extras-config.json", "discord-theme-config.json", "discover-config.json", "emoji-config.json",
             "fontstyle-config.json", "match-screens-config.json", "member-list-config.json", "scout-config.json",
@@ -1013,10 +1258,12 @@ namespace Fightcord
             string keep = Path.Combine(BackupRoot, "uninstall-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"));
             Log(L.F("Keeping your settings and match history in {0}", keep));
             Directory.CreateDirectory(keep);
-            foreach (string f in DataFiles.Concat(new[] { "fightcord.json" }))
+            // every settings file, not a fixed list: newer modules (lobbies, DMs, trials...) add their own
+            // (lobbies-config.json holds the secret the Fightcord ID and DM keys come from)
+            if (Directory.Exists(FcordDir))
             {
-                string src = Path.Combine(FcordDir, f);
-                if (File.Exists(src)) File.Copy(src, Path.Combine(keep, f), true);
+                foreach (string src in Directory.GetFiles(FcordDir, "*.json").Concat(Directory.GetFiles(FcordDir, "theme-background.*")))
+                    File.Copy(src, Path.Combine(keep, Path.GetFileName(src)), true);
             }
             string sounds = Path.Combine(FcordDir, "match-screens");
             if (Directory.Exists(sounds)) CopyDir(sounds, Path.Combine(keep, "match-screens"), null);
@@ -1124,7 +1371,29 @@ namespace Fightcord
             { "Fightcord removed.", "Fightcord removido." },
             { "Your previous setup is back.", "Sua configura\u00e7\u00e3o anterior voltou." },
             { "Fightcade runs plain.", "O Fightcade roda normal." },
-            { "Restored the emulator's {0}", "O {0} do emulador foi restaurado" }
+            { "Restored the emulator's {0}", "O {0} do emulador foi restaurado" },
+            { "Fightcade wasn't found on this PC.", "O Fightcade n\u00e3o foi encontrado neste PC." },
+            { "Get Fightcade downloads its setup from fightcade.com and opens it.", "Baixar Fightcade baixa o instalador do fightcade.com e o abre." },
+            { "Already have it? Click Browse and pick the folder with Fightcade2.exe.", "J\u00e1 tem? Clique em Procurar e escolha a pasta com o Fightcade2.exe." },
+            { "Get Fightcade", "Baixar Fightcade" },
+            { "Fightcord needs Fightcade.\n\nDownload Fightcade's setup from fightcade.com and open it? Fightcade's own setup takes it from there; come back here afterwards to install Fightcord.", "O Fightcord precisa do Fightcade.\n\nBaixar o instalador do Fightcade do fightcade.com e abri-lo? O pr\u00f3prio instalador do Fightcade cuida do resto; depois volte aqui para instalar o Fightcord." },
+            { "Cancel", "Cancelar" },
+            { "{0} of {1} MB", "{0} de {1} MB" },
+            { "{0} MB", "{0} MB" },
+            { "Downloading Fightcade's setup from fightcade.com", "Baixando o instalador do Fightcade do fightcade.com" },
+            { "Click Cancel to stop.", "Clique em Cancelar para parar." },
+            { "Downloaded.", "Baixado." },
+            { "Fightcade's setup is open: finish it there.", "O instalador do Fightcade est\u00e1 aberto: termine por l\u00e1." },
+            { "This window finds Fightcade when its setup closes.", "Esta janela encontra o Fightcade quando o instalador fechar." },
+            { "The download went somewhere unexpected ({0}), so it was stopped.", "O download foi para um lugar inesperado ({0}), ent\u00e3o foi interrompido." },
+            { "Download cancelled.", "Download cancelado." },
+            { "The download didn't finish. Check your connection and try again.", "O download n\u00e3o terminou. Verifique sua conex\u00e3o e tente de novo." },
+            { "What came back isn't a Windows setup, so it wasn't opened. Try again later or get Fightcade from fightcade.com.", "O que veio n\u00e3o \u00e9 um instalador do Windows, ent\u00e3o n\u00e3o foi aberto. Tente mais tarde ou baixe o Fightcade em fightcade.com." },
+            { "Signed by {0}", "Assinado por {0}" },
+            { "Opening Fightcade's setup", "Abrindo o instalador do Fightcade" },
+            { "Fightcade's setup was cancelled.", "O instalador do Fightcade foi cancelado." },
+            { "Fightcade found: {0}", "Fightcade encontrado: {0}" },
+            { "Fightcade's setup closed, but Fightcade wasn't found. If you installed it, click Browse and pick its folder.", "O instalador do Fightcade fechou, mas o Fightcade n\u00e3o foi encontrado. Se voc\u00ea o instalou, clique em Procurar e escolha a pasta dele." }
         };
         static readonly Dictionary<string, string> Es = new Dictionary<string, string>
         {
@@ -1188,7 +1457,29 @@ namespace Fightcord
             { "Fightcord removed.", "Fightcord quitado." },
             { "Your previous setup is back.", "Tu configuraci\u00f3n anterior volvi\u00f3." },
             { "Fightcade runs plain.", "Fightcade funciona normal." },
-            { "Restored the emulator's {0}", "Se restaur\u00f3 el {0} del emulador" }
+            { "Restored the emulator's {0}", "Se restaur\u00f3 el {0} del emulador" },
+            { "Fightcade wasn't found on this PC.", "No se encontr\u00f3 Fightcade en este PC." },
+            { "Get Fightcade downloads its setup from fightcade.com and opens it.", "Obtener Fightcade descarga su instalador de fightcade.com y lo abre." },
+            { "Already have it? Click Browse and pick the folder with Fightcade2.exe.", "\u00bfYa lo tienes? Haz clic en Buscar y elige la carpeta con Fightcade2.exe." },
+            { "Get Fightcade", "Obtener Fightcade" },
+            { "Fightcord needs Fightcade.\n\nDownload Fightcade's setup from fightcade.com and open it? Fightcade's own setup takes it from there; come back here afterwards to install Fightcord.", "Fightcord necesita Fightcade.\n\n\u00bfDescargar el instalador de Fightcade de fightcade.com y abrirlo? El propio instalador de Fightcade se encarga del resto; despu\u00e9s vuelve aqu\u00ed para instalar Fightcord." },
+            { "Cancel", "Cancelar" },
+            { "{0} of {1} MB", "{0} de {1} MB" },
+            { "{0} MB", "{0} MB" },
+            { "Downloading Fightcade's setup from fightcade.com", "Descargando el instalador de Fightcade de fightcade.com" },
+            { "Click Cancel to stop.", "Haz clic en Cancelar para detenerlo." },
+            { "Downloaded.", "Descargado." },
+            { "Fightcade's setup is open: finish it there.", "El instalador de Fightcade est\u00e1 abierto: term\u00ednalo all\u00ed." },
+            { "This window finds Fightcade when its setup closes.", "Esta ventana encontrar\u00e1 Fightcade cuando su instalador se cierre." },
+            { "The download went somewhere unexpected ({0}), so it was stopped.", "La descarga fue a un sitio inesperado ({0}), as\u00ed que se detuvo." },
+            { "Download cancelled.", "Descarga cancelada." },
+            { "The download didn't finish. Check your connection and try again.", "La descarga no termin\u00f3. Revisa tu conexi\u00f3n e int\u00e9ntalo de nuevo." },
+            { "What came back isn't a Windows setup, so it wasn't opened. Try again later or get Fightcade from fightcade.com.", "Lo que lleg\u00f3 no es un instalador de Windows, as\u00ed que no se abri\u00f3. Int\u00e9ntalo m\u00e1s tarde o descarga Fightcade en fightcade.com." },
+            { "Signed by {0}", "Firmado por {0}" },
+            { "Opening Fightcade's setup", "Abriendo el instalador de Fightcade" },
+            { "Fightcade's setup was cancelled.", "Se cancel\u00f3 el instalador de Fightcade." },
+            { "Fightcade found: {0}", "Fightcade encontrado: {0}" },
+            { "Fightcade's setup closed, but Fightcade wasn't found. If you installed it, click Browse and pick its folder.", "El instalador de Fightcade se cerr\u00f3, pero no se encontr\u00f3 Fightcade. Si lo instalaste, haz clic en Buscar y elige su carpeta." }
         };
     }
     // ---- end i18n tables ----

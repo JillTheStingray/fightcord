@@ -3015,5 +3015,6 @@ module.exports = { id: 'i18n-es', name: "Español", start() {}, strings: {
     "Charge down, then up": "Carga abajo, luego arriba",
     "Down, down, down": "Abajo, abajo, abajo",
     "Arrows face right, toward the dummy. A ringed arrow means hold it first (a charge).": "Las flechas miran a la derecha, hacia el muñeco. Una flecha con anillo significa mantenerla primero (carga).",
-    "3rd Strike goals need Windows PowerShell, so they can’t be counted here.": "Los objetivos de 3rd Strike necesitan Windows PowerShell, así que no se pueden contar aquí."
+    "3rd Strike goals need Windows PowerShell, so they can’t be counted here.": "Los objetivos de 3rd Strike necesitan Windows PowerShell, así que no se pueden contar aquí.",
+    "Names in the game picture need Windows PowerShell, so they can’t be shown here.": "Los nombres en la imagen del juego necesitan Windows PowerShell, así que no se pueden mostrar aquí."
 } };

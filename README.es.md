@@ -27,6 +27,8 @@ de bienvenida corta te guía con el resto.
 - Windows 10 / 11, la app normal de Fightcade 2. No necesita permisos de administrador.
 - El instalador encuentra Fightcade solo (Documentos, OneDrive, `C:\Fightcade`, o un Fightcade
   abierto); si no, haz clic en Buscar.
+- ¿Aún no tienes Fightcade? Haz clic en **Obtener Fightcade**: el instalador descarga el instalador
+  de Fightcade de fightcade.com, lo abre y encuentra Fightcade cuando se cierra.
 - **¿"Windows protegió su PC"?** El instalador no tiene firma digital (los certificados cuestan
   dinero), así que SmartScreen avisa la primera vez: **Más información → Ejecutar de todas formas**.
   Algunos antivirus también desconfían de los instaladores nuevos sin firma: Malwarebytes, por
@@ -40,6 +42,23 @@ de bienvenida corta te guía con el resto.
   Actualizaciones muestra las novedades.
 - **Desinstalar:** vuelve a ejecutar el instalador → Desinstalar. Tu configuración queda guardada en
   una carpeta de respaldo.
+
+### Linux (beta)
+
+Fightcade para Linux (el tarball oficial) ejecuta la misma app Electron, así que Fightcord también
+funciona ahí. El soporte para Linux lo aportó [lordra9-svg](https://github.com/lordra9-svg) y es nuevo:
+si algo no funciona, [abre un issue](https://github.com/JillTheStingray/fightcord/issues). Descarga
+**`fightcord-<versión>-linux.tar.gz`** de la [última versión](https://github.com/JillTheStingray/fightcord/releases/latest), cierra Fightcade y ejecuta:
+
+```sh
+tar xzf fightcord-<versión>-linux.tar.gz
+cd fightcord-<versión>-linux
+./install.sh --install
+```
+
+Desinstalar: `./install.sh --uninstall`. El Flatpak todavía no acepta mods, y los objetivos de
+3rd Strike y los nombres en la imagen del juego solo funcionan en Windows por ahora. Detalles en
+[docs/LINUX.md](docs/LINUX.md).
 
 ## Qué obtienes
 

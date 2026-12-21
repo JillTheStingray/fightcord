@@ -1,5 +1,23 @@
 # Changelog
 
+## 4.0.2
+
+> Fightcord now runs on Linux too (beta), and setup can get Fightcade for you
+
+- **Linux (beta):** a `fightcord-4.0.2-linux.tar.gz` download with `install.sh` for the official Fightcade
+  Linux tarball: it finds Fightcade, backs up what was there, installs, updates and uninstalls like the
+  Windows setup. Fightcord spots a running emulator and shows your Discord status on Linux too. 3rd Strike
+  goals and the names in the game picture still need Windows, and Settings says so. The Flatpak can't take
+  mods yet. Contributed by @lordra9-svg, thank you! See docs/LINUX.md.
+- **No Fightcade yet? Get Fightcade:** when the setup can't find Fightcade, its main button becomes Get Fightcade.
+  It downloads Fightcade's own setup from fightcade.com (with a progress bar and Cancel), opens it, and finds
+  Fightcade by itself when that setup closes, so Install is one click away. Already have Fightcade somewhere else?
+  Browse still works.
+- The setup also finds Fightcade where Windows says it was installed (Apps & features), and in Program Files.
+- **Uninstall keeps all your settings:** it now saves every Fightcord settings file to `fightcord-backup`, not just
+  the older ones, so your Fightcord ID, friends and DMs, lobbies, trials and the other newer settings are no
+  longer lost when you uninstall.
+
 ## 4.0.1
 
 > New versions of Fightcord now show up in your chat

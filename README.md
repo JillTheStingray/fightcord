@@ -26,6 +26,8 @@ walks you through the rest.
 - Windows 10 / 11, the regular Fightcade 2 desktop app. No admin rights needed.
 - The installer finds Fightcade by itself (Documents, OneDrive, `C:\Fightcade`, or a running
   Fightcade); otherwise press Browse.
+- No Fightcade yet? Press **Get Fightcade**: the installer downloads Fightcade's own setup from
+  fightcade.com and opens it, then finds Fightcade when that setup closes.
 - **"Windows protected your PC"?** The installer isn't code-signed (certificates cost money), so
   SmartScreen warns about it the first time: **More info → Run anyway**. Some antivirus programs
   are wary of new unsigned installers too: Malwarebytes, for one, may quarantine it as
@@ -37,10 +39,11 @@ walks you through the rest.
   restart once an update is ready, and Settings → Updates shows what's new.
 - **Uninstall:** run the installer again → Uninstall. Your settings are kept in a backup folder.
 
-### Linux
+### Linux (beta)
 
 Fightcade for Linux (the official tarball) runs the same Electron app, so Fightcord works there
-too. Download **`fightcord-<version>-linux.tar.gz`** from the [latest release](https://github.com/JillTheStingray/fightcord/releases/latest), then:
+too. Linux support was contributed by [lordra9-svg](https://github.com/lordra9-svg) and is new: if something
+doesn't work, please [open an issue](https://github.com/JillTheStingray/fightcord/issues). Download **`fightcord-<version>-linux.tar.gz`** from the [latest release](https://github.com/JillTheStingray/fightcord/releases/latest), then:
 
 ```sh
 tar xzf fightcord-<version>-linux.tar.gz
@@ -54,8 +57,8 @@ previous setup in `fightcord-backup/`, and uninstalls with `./install.sh --unins
 
 The **Flatpak** build is read-only and cannot take mods yet: `install.sh` explains this instead of
 failing halfway. See [docs/LINUX.md](docs/LINUX.md) for the Flatpak status, what differs on Linux
-(emulator detection and Discord status are ported; the 3rd Strike fight-stats reader is Windows-only
-for now) and how to build the Linux release.
+(emulator detection and Discord status are ported; the 3rd Strike fight-stats reader and the names in
+the game picture are Windows-only for now) and how to build the Linux release.
 
 ## What you get
 

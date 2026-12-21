@@ -23,6 +23,10 @@ const path = require('path');
 let fc = null;
 let store = null, cfg = null;          // name-tags-config.json
 const T = (s, v) => (fc && fc.t ? fc.t(s, v) : String(s).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? v[k] : m)));
+// 4.0.2: the window helper is C# compiled by Windows PowerShell and follows the emulator's Windows
+// window. On Linux the emulator runs under Wine and there is no PowerShell, so the tags stay off
+// there and Settings says why (like fight-stats.js).
+const SUPPORTED = typeof process !== 'undefined' && process.platform === 'win32';
 
 /* ------------------------------------------------------------------ layout */
 
@@ -380,7 +384,7 @@ function useRom(rom, game) {
 
 let nameTimer = null;
 function begin(ev) {
-    if (!cfg.enabled || !ev || !ev.quark || !isFbneo(ev)) return;
+    if (!SUPPORTED || !cfg.enabled || !ev || !ev.quark || !isFbneo(ev)) return;
     match = { quark: ev.quark };
     names = null;
     useRom(ev.rom, gameOf(ev));
@@ -410,6 +414,7 @@ function end() {
 // Settings: sample tags over the open emulator for a minute, to set the position
 let previewTimer = null;
 function showPreview() {
+    if (!SUPPORTED) return;
     if (!electron()) { fc.ui.toast(T('The preview only works inside Fightcade'), { icon: 'warn' }); return; }
     const meU = fc.app.localUser() || {};
     const cc = String((meU.country && meU.country.iso_code) || 'us').toLowerCase();
@@ -444,7 +449,7 @@ function start(f) {
     fc.settings.block({
         id: 'name-tags', section: 'appearance', title: 'Names in the game picture', hint: '— each player’s name, flag and rank under the life bars in FBNeo games',
         store, order: 66,
-        fields: [
+        fields: SUPPORTED ? [
             { key: 'enabled', type: 'switch', label: 'Show names in the game picture', hint: 'Over the emulator’s picture while you play. Clicks go through to the game',
                 onChange: (v) => { if (!v) end(); } },
             { type: 'html', id: 'name-tags-game', show: (d) => d.enabled, html: (d) => `<div class="fc-note">${fc.fmt.esc(d.rom
@@ -458,6 +463,8 @@ function start(f) {
             { type: 'button', label: 'Default position for this game', button: 'Reset position', act: 'nt-reset',
                 show: (d) => d.enabled && !!d.rom, onClick: () => { delete cfg.layouts[cfg.rom]; Object.assign(cfg, layoutFor(cfg.rom, cfg.layouts)); store.save(); fc.settings.refresh('name-tags'); place(); } },
             { type: 'note', label: 'Works with the emulator in a window or in borderless fullscreen. Its default fullscreen draws over every other window, so the names can’t show there.', show: (d) => d.enabled }
+        ] : [
+            { type: 'note', label: 'Names in the game picture need Windows PowerShell, so they can’t be shown here.' }
         ]
     });
     return api;
@@ -465,6 +472,7 @@ function start(f) {
 
 const api = {
     showPreview,
+    supported: SUPPORTED,
     running: () => !!tracker,
     diag: () => [
         'Name tags: ' + (cfg && cfg.enabled ? 'on' : 'off') + ', window helper ' + (tracker ? 'running' : 'stopped') + ', overlay ' + (win && !win.isDestroyed() ? (win.isVisible() ? 'shown' : 'hidden') : 'none'),

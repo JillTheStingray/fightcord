@@ -406,9 +406,10 @@ do_uninstall() {
 
     log "Keeping your settings and match history in $keep"
     mkdir -p "$keep" || fail "could not create $keep"
+    # every settings file, not a fixed list: newer modules (lobbies, DMs, trials...) add their own
     local f
-    for f in "${DATA_FILES[@]}" fightcord.json; do
-        [ -f "$FCDIR/$f" ] && cp -p "$FCDIR/$f" "$keep/$f"
+    for f in "$FCDIR"/*.json "$FCDIR"/theme-background.*; do
+        [ -f "$f" ] && cp -p "$f" "$keep/"
     done
     [ -d "$FCDIR/match-screens" ] && cp -R "$FCDIR/match-screens" "$keep/match-screens"
     [ -d "$FCDIR/music" ] && cp -R "$FCDIR/music" "$keep/music"

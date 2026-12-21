@@ -3015,5 +3015,6 @@ module.exports = { id: 'i18n-pt', name: "Português (Brasil)", start() {}, strin
     "Charge down, then up": "Segure baixo, depois cima",
     "Down, down, down": "Baixo, baixo, baixo",
     "Arrows face right, toward the dummy. A ringed arrow means hold it first (a charge).": "As setas apontam para a direita, para o boneco. Uma seta com anel significa segurar primeiro (carga).",
-    "3rd Strike goals need Windows PowerShell, so they can’t be counted here.": "Metas de 3rd Strike precisam do Windows PowerShell, então não podem ser contadas aqui."
+    "3rd Strike goals need Windows PowerShell, so they can’t be counted here.": "Metas de 3rd Strike precisam do Windows PowerShell, então não podem ser contadas aqui.",
+    "Names in the game picture need Windows PowerShell, so they can’t be shown here.": "Os nomes na imagem do jogo precisam do Windows PowerShell, então não podem ser mostrados aqui."
 } };

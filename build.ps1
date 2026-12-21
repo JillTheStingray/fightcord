@@ -4,10 +4,12 @@
 #   3. zips them into build\payload.zip
 #   4. compiles installer\FightcordSetup.cs with the .NET Framework 4 C# compiler,
 #      the zip embedded as a resource -> one self-contained .exe
+#   5. writes the Linux release dist\fightcord-<version>-linux.tar.gz (installer\linux: install.sh
+#      + the same payload; make-tar.js sets the execute bit Windows does not have)
 # With -Release it also runs the harness smoke test (when snapshots are there) and writes the
 # in-app update for GitHub Releases:
 #   dist\fightcord-<version>-update.zip   (inject.js, fightcord\*.js, fightcord\node_modules, files.json)
-#   dist\latest.json                      ({version, zip, sha256, notes})
+#   dist\latest.json                      ({version, zip, sha256, notes, setup, linux})
 # Run:  powershell -ExecutionPolicy Bypass -File build.ps1 [-Release] [-Notes "what changed" | -NotesFile notes.md]
 # Works in both layouts:
 #   repo:  build.ps1 next to src\ (modules, tests, dev-harness), rpc\, loader\, installer\
@@ -132,6 +134,11 @@ if ($LASTEXITCODE -ne 0) { throw 'compile failed' }
 $kb = [math]::Round((Get-Item $out).Length / 1KB)
 Write-Host "Built $out ($kb KB)"
 
+Write-Host "Packing the Linux release"
+$linuxName = "fightcord-$version-linux.tar.gz"
+& node (Join-Path $here "installer\linux\make-tar.js") $stage (Join-Path $here "installer\linux\install.sh") $version (Join-Path $dist $linuxName) | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "Linux tarball failed" }
+
 if ($Release) {
     Write-Host 'Writing the in-app update'
     $upStage = Join-Path $build 'update'
@@ -148,7 +155,7 @@ if ($Release) {
     $upZip = Join-Path $dist $upName
     New-Zip $upStage $upZip
     $sha = (Get-FileHash -Algorithm SHA256 $upZip).Hash.ToLower()
-    $latest = [ordered]@{ version = $version; zip = $upName; sha256 = $sha; notes = $Notes; setup = 'FightcordSetup.exe' }
+    $latest = [ordered]@{ version = $version; zip = $upName; sha256 = $sha; notes = $Notes; setup = 'FightcordSetup.exe'; linux = $linuxName }
     $json = $latest | ConvertTo-Json
     [System.IO.File]::WriteAllText((Join-Path $dist 'latest.json'), $json, (New-Object System.Text.UTF8Encoding($false)))
     Write-Host "Wrote $upName and latest.json (sha256 $sha)"
