@@ -19,7 +19,9 @@ const N_ = (s) => s;          // translated where it's shown
 const STYLES = { off: N_('Off'), particles: N_('Neon particles'), waves: N_('Gradient waves'), art: N_('Game-art drift'), visualizer: N_('Music visualizer') };
 let frames = 0;                  // for the harness: particle frames drawn
 
-const active = () => cfg.style !== 'off' && !document.documentElement.classList.contains('dc-has-bg');
+// off while your own picture is behind the window (4.0.3, discord-theme.js)
+const hasWall = () => document.documentElement.classList.contains('dc-wall');
+const active = () => cfg.style !== 'off' && !hasWall();
 const paused = () => !window.__fcbgAlwaysOn && (document.hidden || !document.hasFocus());
 
 /* ------------------------------------------------------------------- layers */
@@ -460,6 +462,7 @@ function start(f) {
         id: 'backgrounds', section: 'appearance', title: 'Animated background', hint: '— behind the chat; pauses while you’re in a match',
         store, order: 30,
         fields: [
+            { type: 'note', label: 'Off while you have a background picture (Settings → Background).', show: () => hasWall() },
             { key: 'style', type: 'select', label: 'Style', options: Object.keys(STYLES).map(k => [k, STYLES[k]]), onChange: update },
             { key: 'look', type: 'select', label: 'Look', options: Object.keys(LOOKS).map(k => [k, LOOKS[k]]), show: (d) => d.style === 'visualizer', onChange: update },
             { key: 'fps', type: 'select', label: 'Frame rate', hint: 'Smoother uses a little more of your computer, only while it’s showing',

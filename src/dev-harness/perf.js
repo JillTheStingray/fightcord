@@ -7,6 +7,8 @@
  *   node dev-harness/perf.js [--secs 15] [--snap <snapshot>] [--chat]   (--chat: a chat line every 2 s)
  *   node dev-harness/perf.js --viz [pulse|bars|wave]   with the music visualizer on, at the screen rate
  *   node dev-harness/perf.js --bare        the same snapshot without Fightcord, to compare
+ *   node dev-harness/perf.js --wall [blur] --scroll   a busy 1080p background picture (4.0.3), the chat scrolling every frame
+ *   node dev-harness/perf.js --nobg --scroll          the same without a picture (animated background off too), to compare
  *
  * Headless numbers are for comparing, not absolute (no GPU; the real app's 140 Hz screen draws more).
  */
@@ -18,7 +20,7 @@ const args = process.argv.slice(2);
 const opt = (name, def) => { const i = args.indexOf('--' + name); return i >= 0 ? (args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : true) : def; };
 const SECS = +opt('secs', 15);
 const SNAP = opt('snap', '2026-09-27T19-44-38-street-fighter-iii-3rd-strike-fight-for-');
-const BARE = !!opt('bare', false), CHAT = !!opt('chat', false);
+const BARE = !!opt('bare', false), CHAT = !!opt('chat', false), WALL = opt('wall', false), SCROLL = !!opt('scroll', false), NOBG = !!opt('nobg', false);
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 function serve() {
@@ -64,6 +66,13 @@ function cdp(url) {
     await sleep(9000);
     await c.send('Runtime.evaluate', { expression: `window.__fcbgAlwaysOn = true;
         ${opt('viz', false) ? "fightcord.modules.get('backgrounds').setLook({ style: 'visualizer', look: '" + (opt('viz') === true ? 'pulse' : opt('viz')) + "', fps: 'screen' }); __sim.music && __sim.music();" : ''}
+        ${NOBG ? "fightcord.modules.get('backgrounds').setLook({ style: 'off' });" : ''}
+        ${WALL ? `window.Buffer = window.Buffer || { from(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; } };
+            (() => { const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const x = c.getContext('2d');
+                for (let i = 0; i < 400; i++) { x.fillStyle = 'hsl(' + (i * 37 % 360) + ',80%,' + (40 + i % 40) + '%)'; x.fillRect((i * 97) % 1920, (i * 53) % 1080, 120, 90); }
+                const th = fightcord.modules.get('discord-theme'); th.setPicture(c.toDataURL('image/png'));
+                th._config.bgBlur = ${WALL === true ? 0 : +WALL}; th._refresh(); })();` : ''}
+        ${SCROLL ? "(() => { let dir = 1; (function f() { const c = document.querySelector('.chatContent'); if (c) { if (!c.__perfFill) { c.__perfFill = 1; const m = c.lastElementChild; for (let i = 0; i < 120 && m; i++) c.appendChild(m.cloneNode(true)); } c.scrollTop += dir * 40; if (c.scrollTop <= 0 || c.scrollTop + c.clientHeight >= c.scrollHeight - 2) dir = -dir; } requestAnimationFrame(f); })(); })();" : ''}
         ${CHAT ? "window.__perfChat = setInterval(() => window.__sim && __sim.chat('PerfKid', 'gg that was close'), 2000);" : ''} 1` });
     await sleep(1500);
     const metrics = async () => { const r = await c.send('Performance.getMetrics'); const o = {}; r.result.metrics.forEach(m => { o[m.name] = m.value; }); return o; };
@@ -91,7 +100,7 @@ function cdp(url) {
 
     const d = (k) => (m1[k] || 0) - (m0[k] || 0);
     const pct = (s) => (s / SECS * 100).toFixed(1) + '%';
-    console.log(`\n${BARE ? 'WITHOUT Fightcord' : 'With Fightcord'}  ·  ${SECS} s  ·  ${info.nodes} elements, ${info.users} member rows, ${info.anims} running animations`);
+    console.log(`\n${BARE ? 'WITHOUT Fightcord' : 'With Fightcord'}${WALL ? ' + background picture' + (WALL === true ? '' : ' (blur ' + WALL + 'px)') : NOBG ? ', no background' : ''}${SCROLL ? ', chat scrolling' : ''}  ·  ${SECS} s  ·  ${info.nodes} elements, ${info.users} member rows, ${info.anims} running animations`);
     console.log(`  main thread busy  ${pct(d('TaskDuration'))}   (script ${pct(d('ScriptDuration'))}, style ${pct(d('RecalcStyleDuration'))}, layout ${pct(d('LayoutDuration'))})`);
     console.log(`  style recalcs ${d('RecalcStyleCount')}, layouts ${d('LayoutCount')}, frames ~${Math.round(frames / SECS)}/s`);
     if (r0.watch != null) console.log('  page-change refreshes (all watchers) ' + ((r1.watch - r0.watch) / SECS).toFixed(1) + '/s, timer rounds ' + ((r1.tick - r0.tick) / SECS).toFixed(1) + '/s');

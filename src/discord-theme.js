@@ -4,8 +4,8 @@
  * Restyles Fightcade's lobby and chat after Discord's dark theme: a 72px icon rail for your
  * games, Discord's greys and blurple, avatar + name message headers, a rounded message box,
  * and a member list with status dots. Presets (dark / AMOLED / classic / FightCord neon) or
- * your own colours from the theme editor, an accent colour, a font and a chat background
- * picture. Local only -- nobody else sees it.
+ * your own colours from the theme editor, an accent colour, a font and (4.0.3) a picture or GIF
+ * behind the whole window. Local only -- nobody else sees it.
  *
  *   Ctrl+Shift+T          toggle on/off
  *   /theme on|off|art     same from chat (art = game artwork behind the chat)
@@ -35,8 +35,12 @@ const DEFAULTS = {
     accent: '#f5b428',     // meter gold (Discord blurple was #5865f2)
     font: '',              // '' = Discord's gg sans / Noto Sans
     custom: { bg: '#1b1a1f', panel: '#1b1a1f', dark: '#131215', text: '#dfdfe2' },
-    bgFile: '',            // chat background picture: a file next to the plugins (theme-background.*)
-    bgDim: 0.6
+    bgFile: '',            // background picture or GIF: a file next to the plugins (theme-background.*); 4.0.3: behind the whole window
+    bgDim: 0.45,           // the dark veil over it (0-0.9)
+    bgBlur: 0,             // px
+    bgFit: 'cover',        // cover = fill the window, contain = show it whole
+    bgPos: 'center',       // center | top | bottom | left | right
+    bgSafe: true           // keep text readable: the veil never goes lighter than the picture needs
 };
 
 const N_ = (s) => s;          // translated where shown
@@ -187,12 +191,6 @@ html.dc-theme.dc-preset-arena {
     --dc-divider: #252e3e; --dc-text: #dce3ee; --dc-head: #f4f7fb; --dc-muted: #8a96aa; --dc-faint: #5e6a7e;
     --dc-icon: #a9b4c6; --dc-btn: #232c3d; --dc-btn-h: #2e3950; --dc-link: #5cc8ff; --dc-red: #ff3d5a;
 }
-/* a chat background picture (theme editor) */
-html.dc-theme.dc-has-bg .channelContent {
-    background-image: linear-gradient(var(--dc-bg-dim), var(--dc-bg-dim)), var(--dc-chat-bg); background-size: cover;
-    background-position: center; background-repeat: no-repeat;
-}
-html.dc-theme.dc-has-bg .channelContent .chatWrapper, html.dc-theme.dc-has-bg .channelContent .chatContent { background: transparent; background-image: none; }
 /* FC's own theme variables -- beats #app.theme-xxx on specificity. They point at
    the palette, so a preset or accent change reaches FC's own parts too. */
 html.dc-theme #app {
@@ -884,6 +882,63 @@ function important(css) {
     return css.replace(/:\s*([^;{}]+?)\s*;/g, (m, v) => /!important$/.test(v) ? m : ': ' + v + ' !important;');
 }
 
+// 4.0.3: your own picture or GIF behind the whole window (html.dc-wall). Like the Online Edition wall (3.12):
+// one fixed element on its own layer, painted once -- not the page's background, which Chromium repaints on
+// every scroll. The picture sits under a dark veil (#dcWall > b, never lighter than the picture needs for the
+// text to read), and the panels turn into the theme's own colours, see-through (--dc-glass-*, set in JS).
+// Pop-ups, menus, cards, the message box and full pages (stats, game hub: they sit over the chat) keep
+// their solid plates; DMs, Friends and private lobbies draw the picture again on their own page instead.
+const WALL_CSS = `
+#dcWall { display: none; }
+html.dc-wall { background: var(--dc-bg3); }
+html.dc-wall #dcWall { display: block; position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; z-index: -2; pointer-events: none;
+    overflow: hidden; contain: strict; background: var(--dc-bg3); }
+#dcWall > i { position: absolute; left: 0; top: 0; right: 0; bottom: 0; background-repeat: no-repeat; will-change: transform; }
+#dcWall > b { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+html.dc-wall body, html.dc-wall #app, html.dc-wall .mainWrapper, html.dc-wall .channelContent, html.dc-wall .chatContent,
+html.dc-wall .chatInput, html.dc-wall .welcomeWrapper, html.dc-wall .searchWrapper,
+html.dc-wall body #app > .channelWrapper { background: transparent; background-image: none; }
+/* (a plate inside a plate would stack the glass twice: the outer one goes clear) */
+html.dc-theme.dc-wall body .usersListToolbar, html.dc-theme.dc-wall body .mainToolbarWrapper { background: transparent; background-image: none; }
+html.dc-wall body .chatWrapperBg { display: none; }
+/* the panels: see-through plates in the theme's colours */
+html.dc-theme.dc-wall body .mainToolbarWrapper .mainToolbar,
+html.dc-theme.dc-wall body #l3Title, html.dc-theme.dc-wall body .channelToolbar { background: var(--dc-glass-dark); background-image: none; }
+html.dc-theme.dc-wall body .usersListToolbar .usersListWrapper, html.dc-theme.dc-wall body #l4Match { background: var(--dc-glass-side); background-image: none; }
+/* the channel banner keeps its game art; only its plate goes see-through */
+html.dc-theme.dc-wall body .cbnBanner { background-color: var(--dc-glass-dark); }
+/* a soft shade behind the messages (strongest where the text starts) */
+html.dc-theme.dc-wall body .channelContent .chatWrapper { background: linear-gradient(90deg, var(--dc-glass-chat), transparent 90%); background-color: transparent; }
+/* names, titles and section heads lift off the picture */
+html.dc-theme.dc-wall body .chatContent .message.chat header .author, html.dc-theme.dc-wall body .chatContent .message.chat .line,
+html.dc-theme.dc-wall body .usersListWrapper .userItem .playerName, html.dc-theme.dc-wall body .fcm-gh,
+html.dc-theme.dc-wall body .channelToolbar, html.dc-theme.dc-wall body .chatContent .messageWrapper:not(.chat) { text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+/* a hovered row: a see-through tint, not a solid box over the picture */
+html.dc-theme.dc-wall body .chatContent .messageWrapper .message.chat .line:hover,
+html.dc-theme.dc-wall body .chatWrapper .chatContent .messageWrapper:not(.chat):not(.motd):not(.dc-live):hover { background: var(--fc-tint-1); }
+/* Discover: Fightcade's own browse view, so the picture is already behind it */
+html.dc-theme.dc-wall body .searchWrapper, html.dc-theme.dc-wall body .welcomeWrapper,
+html.dc-theme.dc-wall body .searchWrapper .contentWrapper, html.dc-theme.dc-wall body .welcomeWrapper .contentWrapper { background: transparent; background-image: none; }
+html.dc-theme.dc-wall body #fcdNav { background: var(--dc-glass-side); }
+html.dc-theme.dc-wall body .fcdAmbient { display: none; }
+html.dc-theme.dc-wall body .searchWrapper .contentWrapper > header { background: var(--dc-glass-dark); }
+html.dc-theme.dc-wall body .searchWrapper h1, html.dc-theme.dc-wall body .searchWrapper h2, html.dc-theme.dc-wall body .searchWrapper h3,
+html.dc-theme.dc-wall body #fcdHub .fcdRowHead, html.dc-theme.dc-wall body #fcdNav { text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+/* DMs, Friends and private lobbies open as a page over the chat: it draws the same picture again, clipped to itself
+   (fixed layers ignore the page's overflow, clip-path doesn't; the page fades in without moving so the copy lines up: core's fcIn) */
+html.dc-theme.dc-wall body .fc-page.fclbPage { background: transparent; clip-path: inset(0); animation-name: fcIn; }
+html.dc-theme.dc-wall body .fc-page.fclbPage::before, html.dc-theme.dc-wall body .fc-page.fclbPage::after {
+    content: ""; position: fixed; left: 0; top: 0; right: 0; bottom: 0; z-index: -1; pointer-events: none; }
+html.dc-theme.dc-wall body .fc-page.fclbPage::before { background: var(--dc-wall-img) var(--dc-wall-pos) / var(--dc-wall-size) no-repeat;
+    filter: var(--dc-wall-filter); transform: var(--dc-wall-tf); }
+html.dc-theme.dc-wall body .fc-page.fclbPage::after { background: var(--dc-wall-veil); }
+html.dc-theme.dc-wall body .fc-page.fclbPage > .fc-page-h { background: var(--dc-glass-dark); }
+html.dc-theme.dc-wall body .fclbPage .fclbSide, html.dc-theme.dc-wall body .fclbPage .fclbMem { background: var(--dc-glass-side); }
+html.dc-theme.dc-wall body .fclbPage .fclbMem .fcdmProf { background: transparent; }
+html.dc-theme.dc-wall body .fclbPage .fclbMain { background: linear-gradient(90deg, var(--dc-glass-chat), transparent 90%); background-color: transparent; }
+html.dc-theme.dc-wall body .fclbPage .fclbLog, html.dc-theme.dc-wall body .fclbPage .fclbMem, html.dc-theme.dc-wall body .fclbPage > .fc-page-h { text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+`;
+
 // the settings block's theme editor
 const EDITOR_CSS = `
 /* Looks (2.11): the cards */
@@ -922,6 +977,8 @@ html.dc-theme.dc-preset-crt .chatContent .message.chat .line { text-shadow: 0 0 
 .dcBlock .fc-field > .fc-btn + .fc-btn { margin-left: 8px; }
 .dcEdMsg { min-height: 16px; margin-top: 6px; font-size: var(--fc-fs-sm); color: var(--fc-success); }
 .dcEdMsg.bad { color: var(--fc-danger); }
+.dcBgThumb { flex: none; width: 96px; height: 54px; margin-right: 12px; border-radius: var(--fc-r2, 6px); background: var(--fc-s1) center / cover no-repeat;
+    box-shadow: inset 0 0 0 1px var(--fc-tint-2); }
 `;
 
 /* ----------------------------------------------------------------- apply */
@@ -932,11 +989,10 @@ const ANCHORS = ['.mainToolbarWrapper .mainToolbar', '.channelsList', '.buttonBa
 const layoutSafe = () => ANCHORS.every(s => document.querySelector(s));
 
 // The theme editor: 4 picked colours -> the whole --dc-* palette (set inline, so they win
-// over the preset rules); font and chat background work with any preset.
+// over the preset rules); the font and the background picture work with any preset.
 const CUSTOM_VARS = ['--dc-bg', '--dc-bg2', '--dc-bg3', '--dc-input', '--dc-input-edge', '--dc-hover', '--dc-select', '--dc-active',
     '--dc-float', '--dc-divider', '--dc-text', '--dc-head', '--dc-muted', '--dc-faint', '--dc-icon', '--dc-btn', '--dc-btn-h'];
 let customSig = '';
-let bgUrl = '';                  // the background picture, read from its file once
 
 function customPalette(c) {
     const bg = c.bg, text = c.text;
@@ -954,54 +1010,228 @@ function customPalette(c) {
 function applyCustom(html, on) {
     const c = config.custom || {};
     const custom = on && config.preset === 'custom' && ['bg', 'panel', 'dark', 'text'].every(k => hexRgb(c[k]));
-    const sig = [custom, JSON.stringify(c), on && config.font, on && bgUrl ? bgUrl.length + ':' + bgUrl.slice(-24) : '', config.bgDim].join('|');
-    if (sig === customSig) return;
-    customSig = sig;
-    if (custom) Object.keys(customPalette(c)).forEach(k => html.style.setProperty(k, customPalette(c)[k], 'important'));
-    else CUSTOM_VARS.forEach(k => html.style.removeProperty(k));
-    if (on && config.font) html.style.setProperty('--dc-font', config.font + ', \'Noto Sans\', sans-serif', 'important');
-    else html.style.removeProperty('--dc-font');
-    const gf = on && GFONTS[config.font];
-    let gl = document.getElementById('dcThemeFontPick');
-    if (gf) {
-        if (!gl) { gl = document.createElement('link'); gl.id = 'dcThemeFontPick'; gl.rel = 'stylesheet'; document.head.appendChild(gl); }
-        const href = 'https://fonts.googleapis.com/css2?family=' + gf + '&display=swap';
-        if (gl.getAttribute('href') !== href) gl.setAttribute('href', href);
-    } else if (gl) gl.remove();
-    const bg = on && bgUrl;
-    html.classList.toggle('dc-has-bg', !!bg);
-    if (bg) {
-        html.style.setProperty('--dc-chat-bg', 'url("' + bgUrl + '")');
-        html.style.setProperty('--dc-bg-dim', 'rgba(0,0,0,' + Math.min(0.95, Math.max(0, +config.bgDim || 0)) + ')');
-    } else { html.style.removeProperty('--dc-chat-bg'); html.style.removeProperty('--dc-bg-dim'); }
+    const sig = [custom, JSON.stringify(c), on && config.font].join('|');
+    if (sig !== customSig) {
+        customSig = sig;
+        if (custom) Object.keys(customPalette(c)).forEach(k => html.style.setProperty(k, customPalette(c)[k], 'important'));
+        else CUSTOM_VARS.forEach(k => html.style.removeProperty(k));
+        if (on && config.font) html.style.setProperty('--dc-font', config.font + ', \'Noto Sans\', sans-serif', 'important');
+        else html.style.removeProperty('--dc-font');
+        const gf = on && GFONTS[config.font];
+        let gl = document.getElementById('dcThemeFontPick');
+        if (gf) {
+            if (!gl) { gl = document.createElement('link'); gl.id = 'dcThemeFontPick'; gl.rel = 'stylesheet'; document.head.appendChild(gl); }
+            const href = 'https://fonts.googleapis.com/css2?family=' + gf + '&display=swap';
+            if (gl.getAttribute('href') !== href) gl.setAttribute('href', href);
+        } else if (gl) gl.remove();
+    }
+    applyWall(html, on);
 }
 
-// the picture lives in its own file (the config stays small): read it as a data URL
+/* ------------------------------------------------- 4.0.3: the background */
+
+// the picture is read from its file once, into a blob: URL (short, so styles stay cheap to work out)
+const wall = { file: '', url: '', still: '', gif: false, spot: null, floor: 0, sig: '', glassSig: '' };
+const BG_MB = 10, GIF_MB = 20;                     // what you can pick (read once at start, into a blob: URL)
+const BG_MAX = BG_MB * 1024 * 1024, GIF_MAX = GIF_MB * 1024 * 1024;
+const tooBig = (ext, bytes) => bytes > (ext === 'gif' ? GIF_MAX : BG_MAX);
+const BG_POS = { center: 'center', top: 'center top', bottom: 'center bottom', left: 'left center', right: 'right center' };
+const wallPaused = () => !window.__fcbgAlwaysOn && (document.hidden || !document.hasFocus());
+
+// relative luminance (WCAG) of an sRGB colour [r, g, b] in 0-255
+function lum(rgb) {
+    const ch = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * ch(rgb[0]) + 0.7152 * ch(rgb[1]) + 0.0722 * ch(rgb[2]);
+}
+const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+
+// the picture's bright spots: the colour of the pixel at the 95th percentile of brightness (so a bright
+// patch counts, not just the average) from RGBA bytes
+function brightSpot(data) {
+    const px = [];
+    for (let i = 0; i + 3 < data.length; i += 4) px.push([data[i], data[i + 1], data[i + 2]]);
+    if (!px.length) return [0, 0, 0];
+    px.sort((a, b) => lum(a) - lum(b));
+    return px[Math.min(px.length - 1, Math.floor(px.length * 0.95))];
+}
+
+// the least dark veil (0-0.9) that keeps the text colour at 4.5:1 or better over that bright spot.
+// The veil is black at alpha d, which scales each channel by (1 - d) -- checked exactly, step by step
+function readableDim(spot, textHex) {
+    const t = lum(hexRgb(textHex) || [220, 220, 220]);
+    for (let d = 0; d <= 0.9001; d += 0.01) {
+        if (contrast(t, lum(spot.map(v => v * (1 - d)))) >= 4.5) return Math.round(d * 100) / 100;
+    }
+    return 0.9;
+}
+
+// the veil in use: your Darken, never lighter than the picture needs while "Keep text readable" is on
+const wallDim = () => {
+    const d = Math.min(0.9, Math.max(0, +config.bgDim || 0));
+    return config.bgSafe ? Math.max(d, wall.floor) : d;
+};
+
+function wallEl() {
+    let w = document.getElementById('dcWall');
+    if (!w && document.body) {
+        w = document.createElement('div');
+        w.id = 'dcWall';
+        w.setAttribute('aria-hidden', 'true');
+        w.appendChild(document.createElement('i'));
+        w.appendChild(document.createElement('b'));
+        document.body.insertBefore(w, document.body.firstChild);
+    }
+    return w;
+}
+
+// everything applyWall puts on <html> (the glass, and the picture again for the pages that sit over the chat)
+const WALL_VARS = ['--dc-glass-dark', '--dc-glass-side', '--dc-glass-chat', '--dc-wall-img', '--dc-wall-size', '--dc-wall-pos', '--dc-wall-filter', '--dc-wall-tf', '--dc-wall-veil'];
+
+function applyWall(html, on) {
+    const show = !!(on && wall.url);
+    html.classList.toggle('dc-wall', show);
+    if (!show) {
+        const w = document.getElementById('dcWall');
+        if (w) w.remove();
+        wall.sig = wall.glassSig = '';
+        WALL_VARS.forEach(k => html.style.removeProperty(k));
+        return;
+    }
+    // the panels' glass: the theme's own colours, see-through (read back, so presets and Custom both work)
+    const cs = getComputedStyle(html);
+    const v = (k) => cs.getPropertyValue(k).trim();
+    const gs = [v('--dc-bg'), v('--dc-bg2'), v('--dc-bg3'), v('--l3-side'), v('--dc-text')].join('|');
+    if (gs !== wall.glassSig) {
+        wall.glassSig = gs;
+        if (wall.spot) wall.floor = readableDim(wall.spot, textHex());
+        const a = (hex, al, fb) => { const c = hexRgb(hex) || hexRgb(fb) || [20, 22, 28]; return 'rgba(' + c.join(',') + ',' + al + ')'; };
+        html.style.setProperty('--dc-glass-dark', a(v('--dc-bg3'), 0.8, '#0c0f15'));
+        html.style.setProperty('--dc-glass-side', a(v('--l3-side') || v('--dc-bg2'), 0.68, '#121722'));
+        html.style.setProperty('--dc-glass-chat', a(v('--dc-bg'), 0.5, '#171d29'));
+    }
+    const w = wallEl();
+    if (!w) return;
+    // a GIF holds still on its first frame while Fightcade isn't in front (in a match, the emulator is)
+    const pic = wall.gif && wall.still && wallPaused() ? wall.still : wall.url;
+    const blur = Math.min(20, Math.max(0, +config.bgBlur || 0));
+    const sig = [pic, config.bgFit, config.bgPos, blur, wallDim()].join('|');
+    if (sig === wall.sig) return;
+    wall.sig = sig;
+    const i = w.firstChild, b = w.lastChild;
+    i.style.backgroundImage = 'url("' + pic + '")';
+    i.style.backgroundSize = config.bgFit === 'contain' ? 'contain' : 'cover';
+    i.style.backgroundPosition = BG_POS[config.bgPos] || 'center';
+    // blurred: a little bigger, so the soft edges stay off-screen
+    i.style.filter = blur ? 'blur(' + blur + 'px)' : '';
+    i.style.transform = blur && config.bgFit !== 'contain' ? 'scale(' + (1 + blur / 120).toFixed(3) + ')' : '';
+    b.style.background = 'rgba(0,0,0,' + wallDim() + ')';
+    // DMs and private lobbies open as a page over the chat: they draw the same picture again (see WALL_CSS)
+    const set = (k, val) => html.style.setProperty(k, val);
+    set('--dc-wall-img', i.style.backgroundImage);
+    set('--dc-wall-size', i.style.backgroundSize);
+    set('--dc-wall-pos', i.style.backgroundPosition);
+    set('--dc-wall-filter', i.style.filter || 'none');
+    set('--dc-wall-tf', i.style.transform || 'none');
+    set('--dc-wall-veil', b.style.background);
+}
+
+// GIFs: still <-> moving as Fightcade comes to the front or goes behind
+function onWallFocus() { if (wall.gif) applyWall(document.documentElement, !!config.enabled); }
+
+function dropWall() {
+    [wall.url, wall.still].forEach(u => { if (u && /^blob:/.test(u)) { try { URL.revokeObjectURL(u); } catch (e) { /* gone */ } } });
+    wall.url = wall.still = '';
+    wall.file = '';
+    wall.gif = false;
+    wall.spot = null;
+    wall.floor = 0;
+    wall.sig = '';
+}
+
+// how bright the text sits on: from the palette in use (the Custom colours, or the preset's)
+function textHex() {
+    if (config.preset === 'custom' && config.custom && hexRgb(config.custom.text)) return config.custom.text;
+    const t = getComputedStyle(document.documentElement).getPropertyValue('--dc-text').trim();
+    return hexRgb(t) ? t : '#dcdcdc';
+}
+
+// look at the picture once: its bright spots (-> the Darken floor) and, for a GIF, a still first frame
+function measureWall() {
+    const url = wall.url, file = wall.file;
+    if (!url || typeof Image !== 'function') return;
+    const img = new Image();
+    img.onload = () => {
+        if (wall.url !== url) return;                // changed meanwhile
+        try {
+            const c = document.createElement('canvas');
+            c.width = 64; c.height = 36;
+            const x = c.getContext('2d');
+            x.drawImage(img, 0, 0, 64, 36);
+            wall.spot = brightSpot(x.getImageData(0, 0, 64, 36).data);
+            wall.floor = readableDim(wall.spot, textHex());
+            if (wall.gif) {
+                const s = document.createElement('canvas');
+                const k = Math.min(1, 1920 / Math.max(1, img.naturalWidth));
+                s.width = Math.max(1, Math.round(img.naturalWidth * k));
+                s.height = Math.max(1, Math.round(img.naturalHeight * k));
+                s.getContext('2d').drawImage(img, 0, 0, s.width, s.height);
+                s.toBlob((bl) => {
+                    if (!bl || wall.url !== url) return;
+                    wall.still = URL.createObjectURL(bl);
+                    applyWall(document.documentElement, !!config.enabled);
+                }, 'image/png');
+            }
+        } catch (e) { fc.log.warn('background picture: could not measure', file, e && e.message); }
+        wall.sig = '';
+        applyWall(document.documentElement, !!config.enabled);
+        fc.settings.refresh('background');
+    };
+    img.onerror = () => fc.log.warn('background picture: could not read', file);
+    img.src = url;
+}
+
+// the picture lives in its own file (the config stays small)
 function loadBackground() {
-    bgUrl = '';
+    if (wall.file === config.bgFile && (wall.url || !config.bgFile)) return;
+    dropWall();
     if (!config.bgFile) return;
     try {
         const buf = fs.readFileSync(fc.files.path(config.bgFile));
-        const ext = (config.bgFile.match(/\.(\w+)$/) || [])[1] || 'png';
-        bgUrl = 'data:image/' + (ext === 'jpg' ? 'jpeg' : ext) + ';base64,' + buf.toString('base64');
+        const ext = ((config.bgFile.match(/\.(\w+)$/) || [])[1] || 'png').toLowerCase();
+        const type = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);
+        wall.file = config.bgFile;
+        wall.gif = ext === 'gif';
+        wall.url = typeof Blob === 'function' && URL.createObjectURL ? URL.createObjectURL(new Blob([buf], { type }))
+            : 'data:' + type + ';base64,' + buf.toString('base64');
+        measureWall();
     } catch (e) { fc.log.warn('background picture missing', config.bgFile); }
 }
 
+// a picture as a data: URL -> its file (one at a time). '' when fine, else why not
 function saveBackground(dataUrl) {
     const m = /^data:image\/(png|jpe?g|gif|webp);base64,(.+)$/i.exec(dataUrl || '');
-    if (!m) return false;
+    if (!m) return 'not a picture';
     const ext = m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase();
-    // one picture at a time
+    const buf = Buffer.from(m[2], 'base64');
+    if (tooBig(ext, buf.length)) return 'too big';
     fc.files.list('', /^theme-background\./).forEach(f => { try { fs.unlinkSync(fc.files.path(f)); } catch (e) { /* gone */ } });
     const name = 'theme-background.' + ext;
-    fs.writeFileSync(fc.files.path(name), Buffer.from(m[2], 'base64'));
+    fs.writeFileSync(fc.files.path(name), buf);
     config.bgFile = name;
-    return true;
+    wall.file = '';                                  // read it again
+    return '';
 }
 
-// share a theme as text: FCTHEME:<base64 json> (without the background picture)
+function removeBackground() {
+    fc.files.list('', /^theme-background\./).forEach(f => { try { fs.unlinkSync(fc.files.path(f)); } catch (e) { /* gone */ } });
+    config.bgFile = '';
+    dropWall();
+}
+
+// share a theme as text: FCTHEME:<base64 json> (without the background picture; how it's shown goes along)
 function exportCode() {
-    const t = { v: 1, preset: config.preset, accent: config.accent, font: config.font, custom: config.custom, bgDim: config.bgDim };
+    const t = { v: 1, preset: config.preset, accent: config.accent, font: config.font, custom: config.custom,
+        bgDim: config.bgDim, bgBlur: config.bgBlur, bgFit: config.bgFit, bgPos: config.bgPos };
     return 'FCTHEME:' + btoa(unescape(encodeURIComponent(JSON.stringify(t))));
 }
 
@@ -1016,7 +1246,10 @@ function importCode(code) {
     config.accent = t.accent.toLowerCase();
     config.font = FONTS[t.font] !== undefined ? t.font : '';
     if (t.custom) config.custom = { bg: t.custom.bg, panel: t.custom.panel, dark: t.custom.dark, text: t.custom.text };
-    if (typeof t.bgDim === 'number') config.bgDim = Math.min(0.95, Math.max(0, t.bgDim));
+    if (typeof t.bgDim === 'number') config.bgDim = Math.min(0.9, Math.max(0, t.bgDim));
+    if (typeof t.bgBlur === 'number') config.bgBlur = Math.min(20, Math.max(0, Math.round(t.bgBlur)));
+    if (t.bgFit === 'cover' || t.bgFit === 'contain') config.bgFit = t.bgFit;
+    if (BG_POS[t.bgPos]) config.bgPos = t.bgPos;
     store.save();
     refresh();
     return '';
@@ -1050,8 +1283,8 @@ function applyOwn(html, on) {
             return face;
         });
     }
-    oeWall(!!t);
-    const hero = t ? ownHero() : '';
+    oeWall(!!t && !wall.url);
+    const hero = t && !wall.url ? ownHero() : '';
     html.classList.toggle('dc-oe-hero', !!hero);
     // every picture as --dc-oe-<key> (none when this copy doesn't have it)
     const pics = Object.assign({}, t || {}, { hero });
@@ -1097,7 +1330,7 @@ function applyClasses() {
     const safe = on && layoutSafe();
     html.classList.toggle('dc-theme', on);
     html.classList.toggle('dc-layout', safe);
-    html.classList.toggle('dc-chat-art', on && !!config.chatArt);
+    html.classList.toggle('dc-chat-art', on && !!config.chatArt && !wall.url);
     html.classList.toggle('dc-clean-names', on && !!config.cleanNames);
     Object.keys(PRESETS).forEach(p => html.classList.toggle('dc-preset-' + p, on && config.preset === p));
     const rgb = hexRgb(config.accent) || [88, 101, 242];
@@ -1120,7 +1353,7 @@ function applyClasses() {
 }
 
 function ensureStyle() {
-    fc.ui.style('dcThemeStyle', important(COLORS) + important(LAYOUT) + RAW + important(OE_CSS) + OE_KEYFRAMES + EDITOR_CSS);
+    fc.ui.style('dcThemeStyle', important(COLORS) + important(LAYOUT) + RAW + important(OE_CSS) + OE_KEYFRAMES + important(WALL_CSS) + EDITOR_CSS);
     if (config.enabled && !document.getElementById('dcThemeFont')) {
         const l = document.createElement('link');
         l.id = 'dcThemeFont';
@@ -1216,6 +1449,7 @@ function refresh() {
     applyClasses();
     if (config.enabled) { decorateRail(); markLiveChallenges(); } else clearRail();
     fc.settings.refresh('discord-theme');
+    fc.settings.refresh('background');
 }
 
 function onKeyDown(e) {
@@ -1268,11 +1502,6 @@ function blockHtml() {
         <div class="fc-field"><span class="fc-field-text"><b>${E(T('Colours'))}</b></span><span class="dcColors">${[['bg', N_('Background')], ['panel', N_('Panels')], ['dark', N_('Darkest')], ['text', N_('Text')]].map(([k, l]) =>
             `<label><input type="color" class="fc-input fc-color" data-c="${k}" value="${E(c[k] || '#000000')}"><span>${E(T(l))}</span></label>`).join('')}</span></div>
         ${sel('font', 'Font', Object.keys(FONTS).map(k => [k, FONTS[k]]))}
-        <div class="fc-field"><span class="fc-field-text"><b>${E(T('Chat background'))}</b><small>${E(T(config.bgFile ? 'A picture is set' : 'Any picture up to 3 MB'))}</small></span>
-            ${fc.ui.btn('Choose picture…', { kind: 'sec', size: 'sm', act: 'pick' })}${config.bgFile ? fc.ui.btn('Remove', { kind: 'ghost', size: 'sm', act: 'nopic' }) : ''}
-            <input type="file" class="dcFile" accept="image/*" style="display:none"></div>
-        <div class="fc-field"${config.bgFile ? '' : ' hidden'}><span class="fc-field-text"><b>${E(T('Darken picture'))}</b></span>
-            <input type="range" class="fc-slider" data-dim="1" min="0" max="90" value="${Math.round((+config.bgDim || 0) * 100)}"><span class="fc-slider-v">${Math.round((+config.bgDim || 0) * 100)}%</span></div>
         <div class="fc-field"><span class="fc-field-text"><b>${E(T('Share'))}</b><small>${E(T('A theme code for friends (without the picture)'))}</small></span>
             <input type="text" class="fc-input dcCode" placeholder="${E(T('Paste a FCTHEME: code'))}">${fc.ui.btn('Import', { kind: 'sec', size: 'sm', act: 'import' })}${fc.ui.btn('Copy mine', { size: 'sm', icon: 'copy', act: 'export' })}</div>
         <div class="dcEdMsg"></div>
@@ -1323,30 +1552,12 @@ function wire(el) {
             setOption(k, v);
         } else if (t.classList.contains('dcKeepIn')) { lookAll = t.checked; }
         else if (t.dataset.c) { store.save(); refresh(); }
-        else if (t.dataset.dim) store.save();
-        else if (t.classList.contains('dcFile')) {
-            const f = t.files && t.files[0];
-            if (!f) return;
-            if (f.size > 3 * 1024 * 1024) { msg(T('That picture is over 3 MB — pick a smaller one.'), true); return; }
-            const rd = new FileReader();
-            rd.onload = () => {
-                try { if (!saveBackground(String(rd.result))) throw new Error('not a picture'); loadBackground(); store.save(); refresh(); msg(T('Background set.')); }
-                catch (err) { msg(T('Couldn’t use that picture ({error}).', { error: err.message }), true); }
-            };
-            rd.onerror = () => msg(T('Couldn’t read that picture.'), true);
-            rd.readAsDataURL(f);
-        }
     });
     el.addEventListener('input', (e) => {
         const t = e.target;
         if (t.dataset.c) {                     // live preview while dragging
             config.custom = Object.assign({}, config.custom, { [t.dataset.c]: t.value.toLowerCase() });
             config.preset = 'custom';
-            applyClasses();
-        } else if (t.dataset.dim) {
-            config.bgDim = +t.value / 100;
-            const out = t.parentNode.querySelector('.fc-slider-v');
-            if (out) out.textContent = t.value + '%';
             applyClasses();
         }
     });
@@ -1358,21 +1569,96 @@ function wire(el) {
         if (lk) { applyLook(lk.dataset.look, lookAll); return; }
         const a = e.target.closest('[data-act]');
         const act = a && a.getAttribute('data-act');
-        if (act === 'pick') el.querySelector('.dcFile').click();
-        else if (act === 'nopic') {
-            fc.files.list('', /^theme-background\./).forEach(f => { try { fs.unlinkSync(fc.files.path(f)); } catch (err) { /* gone */ } });
-            config.bgFile = '';
-            bgUrl = '';
-            store.save();
-            refresh();
-            msg(T('Background removed.'));
-        } else if (act === 'export') {
+        if (act === 'export') {
             const code = exportCode();
             el.querySelector('.dcCode').value = code;
             msg(T(fc.ui.copy(code) ? 'Theme code copied — send it to a friend.' : 'Copy the code from the box.'));
         } else if (act === 'import') {
             const err = importCode(el.querySelector('.dcCode').value);
             msg(err || T('Theme imported.'), !!err);
+        }
+    });
+}
+
+/* ------------------------------------------- 4.0.3: the Background block */
+
+const FITS = [['cover', N_('Fill the window')], ['contain', N_('Show it whole')]];
+const POSITIONS = [['center', N_('Middle')], ['top', N_('Top')], ['bottom', N_('Bottom')], ['left', N_('Left')], ['right', N_('Right')]];
+
+function bgBlockHtml() {
+    const has = !!config.bgFile;
+    const dim = Math.round(wallDim() * 100), floor = Math.round(wall.floor * 100);
+    const field = (label, hint, ctl, hide) => `<div class="fc-field"${hide ? ' hidden' : ''}><span class="fc-field-text"><b>${E(T(label))}</b>${hint ? `<small>${E(hint)}</small>` : ''}</span>${ctl}</div>`;
+    const sel = (key, opts) => `<select class="fc-select" data-bg="${key}">${opts.map(([v, l]) => `<option value="${v}"${v === config[key] ? ' selected' : ''}>${E(T(l))}</option>`).join('')}</select>`;
+    const status = !has ? T('A picture or GIF from your PC: pictures up to {pic} MB, GIFs up to {gif} MB', { pic: BG_MB, gif: GIF_MB })
+        : wall.gif ? T('A GIF is set. It holds still while Fightcade is behind another window, like in a match.') : T('A picture is set.');
+    return `<div class="fc-set-title">${E(T('Background'))} <small>${E(T('your own picture behind the whole window; only you see it'))}</small></div>
+        ${config.enabled ? '' : `<div class="fc-field"><span class="fc-field-text"><small>${E(T('Turn on the Discord theme to use a background.'))}</small></span></div>`}
+        <div class="fc-field dcBgPick">${has && wall.url ? `<span class="dcBgThumb" style="background-image:url('${E(wall.still || wall.url)}')"></span>` : ''}
+            <span class="fc-field-text"><b>${E(T('Picture'))}</b><small>${E(status)}</small></span>
+            ${fc.ui.btn(has ? N_('Change…') : N_('Choose picture…'), { kind: 'sec', size: 'sm', act: 'bgpick' })}${has ? fc.ui.btn('Remove', { kind: 'ghost', size: 'sm', act: 'bgremove' }) : ''}
+            <input type="file" class="dcBgFile" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none"></div>
+        ${field(N_('Darken'), config.bgSafe && floor ? T('At least {n}% for this picture, so the text stays easy to read', { n: floor }) : '',
+            `<input type="range" class="fc-slider" data-bg="bgDim" min="0" max="90" value="${dim}"><span class="fc-slider-v">${dim}%</span>`, !has)}
+        ${field(N_('Blur'), '', `<input type="range" class="fc-slider" data-bg="bgBlur" min="0" max="20" value="${Math.round(+config.bgBlur || 0)}"><span class="fc-slider-v">${Math.round(+config.bgBlur || 0)}px</span>`, !has)}
+        ${field(N_('Size'), '', sel('bgFit', FITS), !has)}
+        ${field(N_('Position'), '', sel('bgPos', POSITIONS), !has)}
+        <label class="fc-field"${has ? '' : ' hidden'}><span class="fc-field-text"><b>${E(T('Keep text readable'))}</b><small>${E(T('Darkens bright pictures just enough for messages to stay easy to read'))}</small></span>
+            <input type="checkbox" class="fc-switch-in" data-bg="bgSafe"${config.bgSafe ? ' checked' : ''}><i class="fc-switch"></i></label>
+        <div class="dcEdMsg"></div>`;
+}
+
+function bgRender(el) { el.classList.add('dcBlock'); el.innerHTML = bgBlockHtml(); }
+
+function bgWire(el) {
+    bgRender(el);
+    const msg = (t, bad) => { const m = el.querySelector('.dcEdMsg'); if (m) { m.textContent = t; m.classList.toggle('bad', !!bad); } };
+    const slider = (t) => {
+        let v = +t.value;
+        if (t.dataset.bg === 'bgDim') {
+            const floor = config.bgSafe ? Math.round(wall.floor * 100) : 0;
+            if (v < floor) { v = floor; t.value = v; }         // never lighter than the text needs
+            config.bgDim = v / 100;
+        } else config.bgBlur = v;
+        const out = t.parentNode.querySelector('.fc-slider-v');
+        if (out) out.textContent = v + (t.dataset.bg === 'bgDim' ? '%' : 'px');
+        applyClasses();
+    };
+    el.addEventListener('input', (e) => { if (e.target.type === 'range' && e.target.dataset.bg) slider(e.target); });
+    el.addEventListener('change', (e) => {
+        const t = e.target, k = t.dataset.bg;
+        if (k === 'bgDim' || k === 'bgBlur') { slider(t); store.save(); }
+        else if (k === 'bgSafe') { config.bgSafe = t.checked; store.save(); refresh(); }
+        else if (k === 'bgFit' || k === 'bgPos') { config[k] = t.value; store.save(); refresh(); }
+        else if (t.classList.contains('dcBgFile')) {
+            const f = t.files && t.files[0];
+            t.value = '';
+            if (!f) return;
+            const gif = /gif$/i.test(f.type);
+            if (!/^image\/(png|jpeg|webp|gif)$/i.test(f.type)) { msg(T('Pick a PNG, JPG, WebP or GIF.'), true); return; }
+            if (f.size > (gif ? GIF_MAX : BG_MAX)) { msg(gif ? T('That GIF is over {n} MB — pick a smaller one.', { n: GIF_MB }) : T('That picture is over {n} MB — pick a smaller one.', { n: BG_MB }), true); return; }
+            const rd = new FileReader();
+            rd.onload = () => {
+                const err = saveBackground(String(rd.result));
+                if (err) { msg(T('Couldn’t use that picture ({error}).', { error: err }), true); return; }
+                loadBackground();
+                store.save();
+                refresh();
+                msg(T('Background set.'));
+            };
+            rd.onerror = () => msg(T('Couldn’t read that picture.'), true);
+            rd.readAsDataURL(f);
+        }
+    });
+    el.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-act]');
+        const act = a && a.getAttribute('data-act');
+        if (act === 'bgpick') el.querySelector('.dcBgFile').click();
+        else if (act === 'bgremove') {
+            removeBackground();
+            store.save();
+            refresh();
+            msg(T('Background removed.'));
         }
     });
 }
@@ -1405,12 +1691,21 @@ function start(f) {
     window.__fcDiscordThemeLoaded = true;
     loadBackground();
     window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('focus', onWallFocus);
+    window.addEventListener('blur', onWallFocus);
+    document.addEventListener('visibilitychange', onWallFocus);
     fc.own(() => {
         window.removeEventListener('keydown', onKeyDown, true);
         fc.ui.style('dcThemeStyle', null);
         const html = document.documentElement;
-        ['dc-theme', 'dc-layout', 'dc-chat-art', 'dc-clean-names', 'dc-has-bg', 'dc-oe-own', 'dc-oe-hero'].concat(Object.keys(PRESETS).map(p => 'dc-preset-' + p)).forEach(c => html.classList.remove(c));
+        ['dc-theme', 'dc-layout', 'dc-chat-art', 'dc-clean-names', 'dc-wall', 'dc-oe-own', 'dc-oe-hero'].concat(Object.keys(PRESETS).map(p => 'dc-preset-' + p)).forEach(c => html.classList.remove(c));
         oeWall(false);
+        const dw = document.getElementById('dcWall'); if (dw) dw.remove();
+        dropWall();
+        WALL_VARS.forEach(k => html.style.removeProperty(k));
+        window.removeEventListener('focus', onWallFocus);
+        window.removeEventListener('blur', onWallFocus);
+        document.removeEventListener('visibilitychange', onWallFocus);
         OE_PICS.forEach(k => html.style.removeProperty('--dc-oe-' + k));
         dropOwnFonts();
         const gl = document.getElementById('dcThemeFontPick'); if (gl) gl.remove();
@@ -1424,6 +1719,7 @@ function start(f) {
     fc.watch(() => { applyClasses(); if (config.enabled) { decorateRail(); markLiveChallenges(); } });
     fc.cmd('theme', 'Discord theme: on / off / preset / accent / size', onThemeCmd, { args: 'on|off|art|icons|names|size N|preset X|accent X' });
     fc.settings.block({ id: 'discord-theme', section: 'appearance', order: 1, render: wire, refresh: render });
+    fc.settings.block({ id: 'background', section: 'appearance', order: 4, render: bgWire, refresh: bgRender });
     fc.log('ready -', config.enabled ? 'on' : 'off');
     return api;
 }
@@ -1442,20 +1738,21 @@ const api = {
         store.save();
         refresh();
     },
-    // 3.11: a picture as the chat background (own-art.js's concept art): a data: URL -> true when set
+    // 3.11: a picture as the background (own-art.js's concept art): a data: URL -> true when set
     setPicture(dataUrl) {
-        if (!saveBackground(dataUrl)) return false;
+        if (saveBackground(dataUrl)) return false;
         loadBackground();
         store.save();
         refresh();
         return true;
     },
-    _css: () => important(COLORS) + important(LAYOUT) + RAW + important(OE_CSS) + OE_KEYFRAMES,
+    _css: () => important(COLORS) + important(LAYOUT) + RAW + important(OE_CSS) + OE_KEYFRAMES + important(WALL_CSS),
     _exportCode: () => exportCode(),
     _importCode: (c) => importCode(c),
     _refresh: () => refresh(),
     get _config() { return config; }
 };
 
-module.exports = { id: 'discord-theme', name: 'Discord theme', start, PRESETS, FONTS, GFONTS, LOOKS, onAccent };
+module.exports = { id: 'discord-theme', name: 'Discord theme', start, PRESETS, FONTS, GFONTS, LOOKS, onAccent,
+    readableDim, brightSpot, lum, contrast, tooBig, WALL_CSS: important(WALL_CSS) };
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));

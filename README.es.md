@@ -76,7 +76,7 @@ Desinstalar: `./install.sh --uninstall`. El Flatpak todavía no acepta mods, y l
   animaciones más suaves (Completo / Sutil / Apagado). Configuración → Apariencia → Diseño recupera el
   Clásico.
 - Un tema estilo Discord: Oscuro, Ash, Onyx, Gris clásico o FightCord Neón, cualquier color de acento,
-  tu propio fondo de chat, o tus propios colores en el editor de tema.
+  tu propia imagen o GIF detrás de toda la ventana (el texto sigue legible), o tus propios colores en el editor de tema.
 - Barra de canales, lista de miembros (agrupada por rango, con ping, avisos de Wi-Fi/VPN y puesto en
   el ranking), tarjetas al pasar el mouse, panel de perfil y menú de clic derecho, todo estilo Discord.
 - La pestaña de búsqueda como una página Descubrir hecha para ti: tus juegos con tu rango y ELO, amigos

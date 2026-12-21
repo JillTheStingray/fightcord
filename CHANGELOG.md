@@ -1,5 +1,21 @@
 # Changelog
 
+## 4.0.3
+
+> Put your own picture or GIF behind the whole Fightcade window
+
+- **Your own background:** Settings → Appearance → Background puts a picture (PNG, JPG, WebP up to 10 MB) or a GIF
+  (up to 20 MB) behind the whole window: the rail, the member list, the chat and the match panel, and also Discover, your DMs
+  and private lobbies. The panels turn see-through in your theme's colours, so the picture shows while names, messages and numbers stay on their plates.
+  Pop-ups, menus, profile cards, the message box and full pages like Your stats stay solid.
+- **Text stays readable on any picture:** Keep text readable (on by default) looks at the picture's brightest parts
+  and darkens it just enough for messages to read clearly; Darken can go darker, never lighter than that. Blur,
+  Size (fill the window or show it whole) and Position are there too.
+- **GIFs hold still while you play:** a GIF stops on its first frame while Fightcade is behind another window, like
+  the emulator in a match, and moves again when you come back.
+- The chat background picture from the theme editor moved here and now covers the whole window. If you had one set,
+  it carries over. The animated background is off while you have a picture.
+
 ## 4.0.2
 
 > Fightcord now runs on Linux too (beta), and setup can get Fightcade for you

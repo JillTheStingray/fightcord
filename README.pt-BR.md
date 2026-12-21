@@ -74,7 +74,7 @@ os nomes na imagem do jogo só funcionam no Windows por enquanto. Detalhes em [d
   três densidades e animações mais suaves (Completo / Sutil / Desligado). Configurações → Aparência →
   Layout traz o Clássico de volta.
 - Um tema estilo Discord: Escuro, Ash, Onyx, Cinza clássico ou FightCord Neon, qualquer cor de destaque,
-  seu próprio fundo no chat, ou suas próprias cores no editor de tema.
+  sua própria imagem ou GIF atrás da janela inteira (o texto continua legível), ou suas próprias cores no editor de tema.
 - Barra de canais, lista de membros (agrupada por rank, com ping, avisos de Wi-Fi/VPN e posição no
   ranking), cartões ao passar o mouse, painel de perfil e menu do botão direito, tudo estilo Discord.
 - A aba de busca vira uma página Descobrir feita para você: seus jogos com seu rank e ELO, amigos

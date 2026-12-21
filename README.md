@@ -77,7 +77,7 @@ the game picture are Windows-only for now) and how to build the Linux release.
   3.3 adds settings in a floating window, rounder buttons, springier pop-ups, pages that slide in and
   stats that count up.
 - A Discord-style theme: Dark, Ash, Onyx, Classic grey or FightCord Neon, any accent colour, your own
-  chat background, or your own colours in the theme editor.
+  picture or GIF behind the whole window (it keeps the text readable), or your own colours in the theme editor.
 - A Discord-style channel rail, member list (grouped by rank, with ping, Wi-Fi/VPN warnings and
   leaderboard spots), hover cards, a profile popout and a right-click menu.
 - The search tab as a Discover page made for you: your games with your rank and ELO, friends playing now,
