@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.1
+
+> Updates keep working after Fightcord's GitHub address changed
+
+- **New GitHub address:** Fightcord now lives at github.com/XavierJoe03/fightcord. Same project, same person, new
+  account name.
+- **Updates no longer depend on that name:** Fightcord finds its updates by the project's permanent number on
+  GitHub, so another name change can't break them.
+
 ## 4.1.0
 
 > A picture for each game, and your own sounds for messages, challenges and more

@@ -23,7 +23,7 @@ const DIR = __dirname;
 const MANIFEST = path.join(DIR, 'fightcord.json');
 const STATE_PATH = path.join(DIR, 'fightcord-state.json');
 const RPC_CONFIG = path.join(DIR, 'discord-rpc-config.json');
-const REPO = 'JillTheStingray/fightcord';
+const REPO = 'XavierJoe03/fightcord';
 // (before start(), e.g. in the tests: plain escaping, English with {placeholders} filled)
 const E = (s) => fc ? fc.fmt.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const T = (s, v) => fc ? fc.t(s, v) : String(s).replace(/\{(\w+)\}/g, (m, k) => (v && k in v ? v[k] : m));

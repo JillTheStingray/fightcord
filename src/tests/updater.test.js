@@ -113,20 +113,22 @@ test('install: a fake loader is never written', () => {
     fs.rmSync(path.join(os.tmpdir(), 'fc-upd-test'), { recursive: true, force: true });
 });
 
-test('the release through GitHub\'s API: only this repository\'s asset links are used', () => {
+test('the release through GitHub\'s API: links go by this repository\'s number, whatever the account is called', () => {
+    const BASE = 'https://api.github.com/repositories/1403343641';
     const rel = { assets: [
-        { name: 'latest.json', url: 'https://api.github.com/repos/JillTheStingray/fightcord/releases/assets/123' },
-        { name: 'fightcord-9.9.9-update.zip', url: 'https://api.github.com/repos/JillTheStingray/fightcord/releases/assets/124' },
-        { name: 'evil.zip', url: 'https://api.github.com/repos/someone/else/releases/assets/1' },
-        { name: 'odd.zip', url: 'https://example.com/repos/JillTheStingray/fightcord/releases/assets/5' },
-        { name: 'bad.zip', url: 'https://api.github.com/repos/JillTheStingray/fightcord/releases/assets/12/../../x' },
+        { id: 123, name: 'latest.json', url: 'https://api.github.com/repos/XavierJoe03/fightcord/releases/assets/123' },
+        { id: 124, name: 'fightcord-9.9.9-update.zip', url: 'https://api.github.com/repos/a-new-name/fightcord/releases/assets/124' },
+        { id: 5, name: 'odd.zip', url: 'https://example.com/evil.zip' },
+        { id: '12/../../x', name: 'bad.zip', url: 'https://api.github.com/x' },
+        { id: -1, name: 'neg.zip' }, { name: 'noid.zip', url: 'https://example.com/x' },
         null
     ] };
     assert.deepEqual(up.assetsOf(rel), {
-        'latest.json': 'https://api.github.com/repos/JillTheStingray/fightcord/releases/assets/123',
-        'fightcord-9.9.9-update.zip': 'https://api.github.com/repos/JillTheStingray/fightcord/releases/assets/124'
+        'latest.json': BASE + '/releases/assets/123',
+        'fightcord-9.9.9-update.zip': BASE + '/releases/assets/124',
+        'odd.zip': BASE + '/releases/assets/5'          // never the address it came with
     });
     assert.deepEqual(up.assetsOf(null), {});
     assert.deepEqual(up.assetsOf({ assets: 'x' }), {});
-    assert.equal(up.API_LATEST, 'https://api.github.com/repos/JillTheStingray/fightcord/releases/latest');
+    assert.equal(up.API_LATEST, BASE + '/releases/latest');
 });

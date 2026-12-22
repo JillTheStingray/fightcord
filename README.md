@@ -17,7 +17,7 @@ One installer, no other downloads, everything runs inside the Fightcade app on y
 
 ## Download
 
-Get **`FightcordSetup.exe`** from the [latest release](https://github.com/JillTheStingray/fightcord/releases/latest),
+Get **`FightcordSetup.exe`** from the [latest release](https://github.com/XavierJoe03/fightcord/releases/latest),
 close Fightcade, run it and press **Install**. That's it: start Fightcade and a short welcome screen
 walks you through the rest.
 
@@ -43,7 +43,7 @@ walks you through the rest.
 
 Fightcade for Linux (the official tarball) runs the same Electron app, so Fightcord works there
 too. Linux support was contributed by [lordra9-svg](https://github.com/lordra9-svg) and is new: if something
-doesn't work, please [open an issue](https://github.com/JillTheStingray/fightcord/issues). Download **`fightcord-<version>-linux.tar.gz`** from the [latest release](https://github.com/JillTheStingray/fightcord/releases/latest), then:
+doesn't work, please [open an issue](https://github.com/XavierJoe03/fightcord/issues). Download **`fightcord-<version>-linux.tar.gz`** from the [latest release](https://github.com/XavierJoe03/fightcord/releases/latest), then:
 
 ```sh
 tar xzf fightcord-<version>-linux.tar.gz
@@ -112,7 +112,7 @@ the game picture are Windows-only for now) and how to build the Linux release.
 - A welcome for new Fightcord players: a line in your chat when someone in your channel just got it.
 
 > **On Fightcord 2.18 or older?** Automatic updates stopped working in late October 2026 (a change on
-> GitHub's side). Download and run [FightcordSetup.exe](https://github.com/JillTheStingray/fightcord/releases/latest/download/FightcordSetup.exe)
+> GitHub's side). Download and run [FightcordSetup.exe](https://github.com/XavierJoe03/fightcord/releases/latest/download/FightcordSetup.exe)
 > once; from 2.19 on, updates arrive by themselves again.
 - Profiles for Fightcord players (status, About me, banner, badges) on Discord-style profile cards
   (3.2: game-art banner, status bubble, a Message @name box), a member list with each player's status

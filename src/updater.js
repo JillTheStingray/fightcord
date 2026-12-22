@@ -8,7 +8,7 @@
  *   - Settings -> Updates (fightcord.js) checks once a day for long sessions and installs
  *     the same way; that one needs a restart, offered right there.
  *
- * Source: GitHub Releases of JillTheStingray/fightcord. latest.json names the version, the
+ * Source: GitHub Releases of XavierJoe03/fightcord. latest.json names the version, the
  * update zip and its sha256; the zip must match. What a zip may write:
  *   inject.js                       the loader (only a real Fightcord loader)
  *   fightcord/<name>.js             modules
@@ -23,7 +23,10 @@
 const fs = require('fs');
 const path = require('path');
 
-const REPO = 'JillTheStingray/fightcord';
+const REPO = 'XavierJoe03/fightcord';
+// GitHub's permanent number for that repository. Updates are found by it, not by the name: the account was
+// renamed once (December 2026), and whoever takes a freed name could otherwise answer in our place.
+const REPO_API = 'https://api.github.com/repositories/1403343641';
 const LATEST_URL = 'https://github.com/' + REPO + '/releases/latest/download/latest.json';
 const STATE_FILE = 'fightcord-state.json';
 const MANIFEST_FILE = 'fightcord.json';
@@ -123,14 +126,14 @@ function httpGet(url, timeout, hops, accept) {
 // Header overflow", since October 2026), so the release is found through GitHub's API instead,
 // and its files come from the API's asset links (straight to the download CDN). The old address
 // is the fallback.
-const API_LATEST = 'https://api.github.com/repos/' + REPO + '/releases/latest';
-const ASSET_URL = new RegExp('^https://api\\.github\\.com/repos/' + REPO.replace('/', '\\/') + '/releases/assets/\\d+$');
+const API_LATEST = REPO_API + '/releases/latest';
 let assetUrls = {};                 // file name -> its API link, from the last fetchLatest()
-// a release from the API -> { 'latest.json': url, ... } (only this repository's asset links)
+// a release from the API -> { 'latest.json': url, ... }. The links are built from the file's number, so they
+// always point into this repository, whatever address the answer gives
 function assetsOf(release) {
     const out = {};
     ((release && Array.isArray(release.assets)) ? release.assets : []).forEach(a => {
-        if (a && typeof a.name === 'string' && ASSET_URL.test(String(a.url || ''))) out[a.name] = a.url;
+        if (a && typeof a.name === 'string' && Number.isSafeInteger(a.id) && a.id > 0) out[a.name] = REPO_API + '/releases/assets/' + a.id;
     });
     return out;
 }

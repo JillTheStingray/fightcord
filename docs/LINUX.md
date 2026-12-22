@@ -1,8 +1,8 @@
 # Fightcord on Linux (beta)
 
-Contributed by [lordra9-svg](https://github.com/lordra9-svg) in [pull request #3](https://github.com/JillTheStingray/fightcord/pull/3). It is tested against the
+Contributed by [lordra9-svg](https://github.com/lordra9-svg) in [pull request #3](https://github.com/XavierJoe03/fightcord/pull/3). It is tested against the
 official Linux tarball's folders, but not yet in a real Fightcade session, so please
-[open an issue](https://github.com/JillTheStingray/fightcord/issues) if something doesn't work.
+[open an issue](https://github.com/XavierJoe03/fightcord/issues) if something doesn't work.
 
 Fightcade for Linux is the same app underneath: the official tarball from
 [fightcade.com/download/linux](https://www.fightcade.com/download/linux) ships the same

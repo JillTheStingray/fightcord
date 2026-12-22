@@ -17,7 +17,7 @@ competitivo. Um instalador, nenhum outro download, tudo rodando dentro do app do
 
 ## Download
 
-Baixe o **`FightcordSetup.exe`** na [versão mais recente](https://github.com/JillTheStingray/fightcord/releases/latest),
+Baixe o **`FightcordSetup.exe`** na [versão mais recente](https://github.com/XavierJoe03/fightcord/releases/latest),
 feche o Fightcade, rode o instalador e clique em **Instalar**. Pronto: abra o Fightcade e uma tela
 de boas-vindas curta te guia pelo resto.
 
@@ -46,8 +46,8 @@ de boas-vindas curta te guia pelo resto.
 
 O Fightcade para Linux (o tarball oficial) roda o mesmo app Electron, então o Fightcord funciona lá
 também. O suporte a Linux foi contribuído por [lordra9-svg](https://github.com/lordra9-svg) e é novo:
-se algo não funcionar, [abra uma issue](https://github.com/JillTheStingray/fightcord/issues). Baixe
-**`fightcord-<versão>-linux.tar.gz`** da [última versão](https://github.com/JillTheStingray/fightcord/releases/latest), feche o Fightcade e rode:
+se algo não funcionar, [abra uma issue](https://github.com/XavierJoe03/fightcord/issues). Baixe
+**`fightcord-<versão>-linux.tar.gz`** da [última versão](https://github.com/XavierJoe03/fightcord/releases/latest), feche o Fightcade e rode:
 
 ```sh
 tar xzf fightcord-<versão>-linux.tar.gz
@@ -158,7 +158,7 @@ os nomes na imagem do jogo só funcionam no Windows por enquanto. Detalhes em [d
 - **Mensagens com várias linhas:** Shift+Enter abre uma caixa de mensagem maior, enviada como uma só mensagem que todo mundo vê.
 - **Boas-vindas a novos jogadores com Fightcord:** uma linha no seu chat quando alguém no seu canal acabou de instalar.
 
-> **No Fightcord 2.18 ou anterior?** As atualizações automáticas pararam no fim de outubro de 2026 (uma mudança do lado do GitHub). Baixe e rode o [FightcordSetup.exe](https://github.com/JillTheStingray/fightcord/releases/latest/download/FightcordSetup.exe) uma vez; a partir da 2.19 as atualizações voltam a chegar sozinhas.
+> **No Fightcord 2.18 ou anterior?** As atualizações automáticas pararam no fim de outubro de 2026 (uma mudança do lado do GitHub). Baixe e rode o [FightcordSetup.exe](https://github.com/XavierJoe03/fightcord/releases/latest/download/FightcordSetup.exe) uma vez; a partir da 2.19 as atualizações voltam a chegar sozinhas.
 - **Perfis** para quem usa o Fightcord (status, Sobre mim, banner, emblemas) em cartões de perfil no estilo do Discord (3.2: banner com a arte do jogo, status num balão, caixa Mensagem para @nome), uma lista de membros com o status de cada jogador abaixo do nome, busca, grupos que recolhem e desafio com um clique, e códigos para compartilhar sua configuração.
 - **Música** no lobby (traga sua própria faixa; nenhuma vem incluída).
 
