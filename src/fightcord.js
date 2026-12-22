@@ -849,9 +849,105 @@ function refreshUpdatesPane() {
     if (isOpen() && current === 'updates') show('updates');
 }
 
+/* ------------------------------------------- 4.1: your own sounds (Settings -> Music) */
+
+// what each clip replaces. The built-in sound plays for a preview when there's no clip
+const SOUND_ROWS = [
+    ['dm', N_('Direct messages'), N_('A new message in a DM or a group'), [[988, 0, .06], [1319, .07, .09]]],
+    ['mention', N_('Mentions'), N_('Someone mentions you in a private lobby'), [[880, 0, .07], [1320, .08, .1]]],
+    ['challenge', N_('Challenges'), N_('The ring when someone challenges you'), [0, 1, 2].reduce((n, r) => n.concat([[784, r * .8, .42, 'triangle'], [1047, r * .8 + .16, .42, 'triangle']]), [])],
+    ['call', N_('Voice calls'), N_('Someone calls you in a lobby'), [[660, 0, .12], [880, .16, .12], [660, .32, .12]]],
+    ['friend', N_('Friends'), N_('Friends coming online, friend requests and groups'), [[880, 0, .12], [1320, .09, .18]]],
+    ['event', N_('Lobby events'), N_('An event in one of your lobbies is about to start'), [[660, 0, .08], [880, .1, .08], [1320, .2, .12]]]
+];
+// the match screens read the same folder (match-screens.js); these have no sound of their own
+const MATCH_SOUND_ROWS = [
+    ['vs', N_('VS screen'), N_('When a challenge is accepted')],
+    ['win', N_('You won'), ''], ['lose', N_('You lost'), ''], ['draw', N_('Draw'), ''],
+    ['goal', N_('Goal reached'), N_('When you reach one of your goals')]
+];
+
+function soundRowHtml([kind, label, hint], match) {
+    const file = fc.sound.custom(kind);
+    const oa = match && fc.modules.get('own-art');
+    const own = !file && oa && oa.sound && oa.sound(kind);
+    const status = file ? T('Your clip: {file}', { file: path.basename(file) })
+        : own ? T('From your 3rd Strike files') : match ? T('No sound') : T('Built-in sound');
+    const canPlay = !!(file || own || !match);
+    return `<div class="fc-field fcSnd" data-kind="${E(kind)}"${match ? ' data-match="1"' : ''}>
+        <span class="fc-field-text"><b>${ET(label)}</b>${hint ? `<small>${ET(hint)}</small>` : ''}<small class="fcSndSt${file ? ' on' : ''}">${E(status)}</small></span>
+        ${canPlay ? fc.ui.btn('', { kind: 'ghost', size: 'sm', icon: 'play', act: 'snd-play', title: 'Play it' }) : ''}
+        ${fc.ui.btn(file ? N_('Change…') : N_('Choose…'), { kind: 'sec', size: 'sm', act: 'snd-pick' })}
+        ${file ? fc.ui.btn(match ? 'Remove' : N_('Use built-in'), { kind: 'ghost', size: 'sm', act: 'snd-clear' }) : ''}
+    </div>`;
+}
+
+function soundsHtml() {
+    return `<div class="fc-set-title">${ET('Your own sounds')} <small>${ET('WAV, MP3 or OGG up to {mb} MB. A clip plays for up to {s} seconds', { mb: fc.sound.maxMb, s: fc.sound.maxSeconds })}</small></div>
+        ${SOUND_ROWS.map(r => soundRowHtml(r, false)).join('')}
+        <div class="fcSndHead">${ET('Match screens')}</div>
+        ${MATCH_SOUND_ROWS.map(r => soundRowHtml(r, true)).join('')}
+        <input type="file" class="fcSndFile" accept=".wav,.mp3,.ogg,audio/wav,audio/mpeg,audio/ogg" style="display:none">
+        <div class="fcSndMsg"></div>`;
+}
+
+function soundsRender(el) { el.innerHTML = soundsHtml(); }
+
+function soundsWire(el) {
+    soundsRender(el);
+    let picking = '';
+    const msg = (t, bad) => { const m = el.querySelector('.fcSndMsg'); if (m) { m.textContent = t; m.classList.toggle('bad', !!bad); } };
+    const play = (kind, match) => {
+        const url = fc.sound.customUrl(kind);
+        if (url) { const a = fc.sound.file(url); if (a) setTimeout(() => { try { a.pause(); } catch (e) { /* done */ } }, fc.sound.maxSeconds * 1000); return; }
+        if (match) { const ms = fc.modules.get('match-screens'); if (ms && ms.playSound) ms.playSound(kind); return; }
+        const row = SOUND_ROWS.find(r => r[0] === kind);
+        if (row) fc.sound.tone(row[3], { volume: .5 });
+    };
+    el.addEventListener('click', (e) => {
+        const a = e.target.closest('[data-act]');
+        const row = a && a.closest('.fcSnd');
+        if (!row) return;
+        const kind = row.getAttribute('data-kind'), match = row.hasAttribute('data-match');
+        const act = a.getAttribute('data-act');
+        if (act === 'snd-play') play(kind, match);
+        else if (act === 'snd-pick') { picking = kind; el.querySelector('.fcSndFile').click(); }
+        else if (act === 'snd-clear') {
+            fc.sound.clearCustom(kind);
+            soundsRender(el);
+            msg(T(match ? 'Clip removed.' : 'Back to the built-in sound.'));
+        }
+    });
+    el.addEventListener('change', (e) => {
+        const t = e.target;
+        if (!t.classList.contains('fcSndFile')) return;
+        const f = t.files && t.files[0], kind = picking;
+        t.value = '';
+        if (!f || !kind) return;
+        if (!/\.(wav|mp3|ogg)$/i.test(f.name)) { msg(T('Pick a WAV, MP3 or OGG file.'), true); return; }
+        if (f.size > fc.sound.maxMb * 1024 * 1024) { msg(T('That clip is over {n} MB — pick a shorter one.', { n: fc.sound.maxMb }), true); return; }
+        const rd = new FileReader();
+        rd.onload = () => {
+            const err = fc.sound.setCustom(kind, f.name, Buffer.from(rd.result));
+            if (err) { msg(T('Couldn’t use that clip ({error}).', { error: err }), true); return; }
+            soundsRender(el);
+            msg(T('Sound set.'));
+            play(kind, MATCH_SOUND_ROWS.some(r => r[0] === kind));
+        };
+        rd.onerror = () => msg(T('Couldn’t read that file.'), true);
+        rd.readAsArrayBuffer(f);
+    });
+}
+
 /* -------------------------------------------------------------------- style */
 
 const CSS = `
+.fcSndHead { margin: 14px 0 2px; font: 600 var(--fc-fs-sm)/1.3 var(--fc-font); color: var(--fc-muted); }
+.fcSnd > .fc-btn + .fc-btn { margin-left: 8px; }
+.fcSnd .fcSndSt { color: var(--fc-muted); }
+.fcSnd .fcSndSt.on { color: var(--fc-success); }
+.fcSndMsg { min-height: 16px; margin-top: 6px; font-size: var(--fc-fs-sm); color: var(--fc-success); }
+.fcSndMsg.bad { color: var(--fc-danger); }
 .mainToolbar .buttonBar > .fcordUpd { width: 40px; height: 40px; margin: 0 auto 8px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
     cursor: pointer; color: #fff; background: var(--fc-success); box-shadow: 0 0 0 0 rgba(35,165,90,.6); animation: fcordUpdPulse 2s ease-out infinite; transition: border-radius .15s ease; }
 .mainToolbar .buttonBar > .fcordUpd:hover { border-radius: 14px; }
@@ -1053,6 +1149,8 @@ function start(f) {
     BUILTIN.forEach(([id, label, icon, order]) => fc.settings.section(id, label, icon, order));
     // General: the core's own settings, on My Fightcord
     const core = fc.config('fightcord-core');
+    fc.settings.block({ id: 'sounds', section: 'music', order: 20, render: soundsWire, refresh: soundsRender });
+    fc.on('sound:custom', () => fc.settings.refresh('sounds'));
     fc.settings.block({
         id: 'core', section: 'home', title: 'General', store: core, order: 1, reset: false,
         fields: [

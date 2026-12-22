@@ -530,7 +530,7 @@ function onInboxMsg(m) {
         const title = T('{name} added you to a group', { name: callName(m.from, r.group.by) });
         fc.ui.toast(title, { icon: 'users', sub: r.group.nm || '', actions: [{ label: T('Open'), fn: () => lb.open(id) }] });
         away(title, r.group.nm || '', () => lb.open(id), { n: r.group.by, tag: 'fcgi-' + id });
-        if (cfg.sound) fc.sound.play('ping');
+        if (cfg.sound) fc.sound.notify('friend', () => fc.sound.play('ping'));
         return;
     }
     r.send.forEach(x => send(x.to, x.t));
@@ -554,7 +554,7 @@ function onInboxMsg(m) {
             fc.ui.toast(T('{name} has a new PC', { name: who }), { icon: 'userPlus', ms: 12000, sub: T('Accept their new friend request to keep talking'),
                 actions: [{ label: T('Look'), fn: () => openHome('pending') }] });
             away(T('{name} has a new PC', { name: who }), T('Accept their new friend request to keep talking'), () => openHome('pending'), { n: who, tag: 'fcfr-' + m.from });
-            if (cfg.sound) fc.sound.play('ping');
+            if (cfg.sound) fc.sound.notify('friend', () => fc.sound.play('ping'));
         }
     } else if (r.what === 'request') {
         if (fr && fr.note) fr.note(T('{name} sent you a friend request', { name: who }), T('Open Friends → Pending to accept'), who, 'request');
@@ -562,7 +562,7 @@ function onInboxMsg(m) {
             fc.ui.toast(T('{name} sent you a friend request', { name: who }), { icon: 'userPlus', ms: 12000,
                 actions: [{ label: T('Accept'), fn: () => accept(m.from) }, { label: T('Look'), kind: 'sec', fn: () => openHome('pending') }] });
             away(T('{name} sent you a friend request', { name: who }), T('Open Friends → Pending to accept'), () => openHome('pending'), { n: who, tag: 'fcfr-' + m.from });
-            if (cfg.sound) fc.sound.play('ping');
+            if (cfg.sound) fc.sound.notify('friend', () => fc.sound.play('ping'));
         }
     } else if (r.what === 'accepted') {
         const f = find(cfg.friends, m.from);
@@ -571,7 +571,7 @@ function onInboxMsg(m) {
         if (fresh && cfg.popups && !quiet()) {
             fc.ui.toast(T('{name} accepted your friend request', { name }), { icon: 'users', actions: [{ label: T('Message'), fn: () => openDm(m.from) }] });
             away(T('{name} accepted your friend request', { name }), T('You can message and call each other now'), () => openDm(m.from), { n: name, tag: 'fcfr-' + m.from });
-            if (cfg.sound) fc.sound.play('ping');
+            if (cfg.sound) fc.sound.notify('friend', () => fc.sound.play('ping'));
         }
     } else if (r.what === 'msgreq' && fresh && cfg.popups && !quiet()) {
         fc.ui.toast(T('{name} wants to message you', { name: who }), { icon: 'chat', sub: T('A message request: they aren’t your friend.'),
@@ -592,7 +592,7 @@ function onMessage(pk, m) {
     const text = fc.fmt.short(String(m.x || ''), 120), name = callName(pk, d.n);
     if (cfg.popups) fc.ui.toast(name, { icon: 'chat', sub: text, actions: [{ label: T('Reply'), fn: () => openDm(pk) }] });
     away(name, text, () => openDm(pk), { n: d.n, g: d.g, tag: 'fcdm-' + pk });
-    if (cfg.sound && (cfg.popups || cfg.desktop)) fc.sound.tone([[988, 0, .06], [1319, .07, .09]], { volume: .45 });
+    if (cfg.sound && (cfg.popups || cfg.desktop)) fc.sound.notify('dm', () => fc.sound.tone([[988, 0, .06], [1319, .07, .09]], { volume: .45 }));
 }
 // a group DM's message (lobbies.js: not on screen right now)
 function onGroupMessage(id, m) {
@@ -605,7 +605,7 @@ function onGroupMessage(id, m) {
     const text = fc.fmt.short(who + ': ' + String(m.x || ''), 120);
     if (cfg.popups) fc.ui.toast(d.n, { icon: 'users', sub: text, actions: [{ label: T('Reply'), fn: () => lb.open(id) }] });
     away(d.n, text, () => lb.open(id), { n: m.n, g: m.g || '', tag: 'fcgp-' + id });
-    if (cfg.sound && (cfg.popups || cfg.desktop)) fc.sound.tone([[988, 0, .06], [1319, .07, .09]], { volume: .45 });
+    if (cfg.sound && (cfg.popups || cfg.desktop)) fc.sound.notify('dm', () => fc.sound.tone([[988, 0, .06], [1319, .07, .09]], { volume: .45 }));
 }
 // 3.6.1: Fightcade is behind a match or another app: flash the taskbar and tell Windows too
 function away(title, body, open, who) {

@@ -29,8 +29,8 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Fightcord Setup")]
 [assembly: AssemblyProduct("Fightcord")]
-[assembly: AssemblyVersion("4.0.3.0")]
-[assembly: AssemblyFileVersion("4.0.3.0")]
+[assembly: AssemblyVersion("4.1.0.0")]
+[assembly: AssemblyFileVersion("4.1.0.0")]
 
 namespace Fightcord
 {
@@ -523,7 +523,7 @@ namespace Fightcord
 
     class SetupForm : Form
     {
-        const string Version = "4.0.3";
+        const string Version = "4.1.0";
         const string ReleasesUrl = "https://github.com/JillTheStingray/fightcord/releases/latest";
         const string Marker = "/* Fightcord loader */";
         // Fightcade's own download link (www.fightcade.com/download -> the Windows button); it

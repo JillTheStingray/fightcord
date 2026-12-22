@@ -1269,7 +1269,7 @@ function ringIn(L, at, from) {
     const g = L.lb.dm ? L.lb.dm.g : ((L.room.members.get(from) || {}).g || '');
     if (D && D.away) D.away(title, T('Voice call · Fightcord'), () => openLobby(id), { n: L.lb.group ? (L.room.members.get(from) || {}).n || name : L.lb.dm.n, g, tag: 'fccall-' + id });
     let n = 0;
-    const ring = () => { if (!ringing || ringing.id !== id || n++ > 8) return; fc.sound.tone([[660, 0, .12], [880, .16, .12], [660, .32, .12]], { volume: .45 }); ringing.timer = setTimeout(ring, 3000); };
+    const ring = () => { if (!ringing || ringing.id !== id || n++ > 8) return; fc.sound.notify('call', () => fc.sound.tone([[660, 0, .12], [880, .16, .12], [660, .32, .12]], { volume: .45 }), { max: 2.9 }); ringing.timer = setTimeout(ring, 3000); };
     ringing = { id, toast, timer: 0 };
     ring();
     setTimeout(() => { if (ringing && ringing.id === id && ringing.toast === toast) ringOff(L); }, 30000);
@@ -1508,7 +1508,7 @@ function notify(L, rec) {
         icon: at ? 'at' : 'chat', sub: fc.fmt.short(m.x, 120),
         actions: [{ label: T('Open'), fn: () => openLobby(L.lb.id) }]
     });
-    if (at) fc.sound.tone([[880, 0, .07], [1320, .08, .1]], { volume: .5 });
+    if (at) fc.sound.notify('mention', () => fc.sound.tone([[880, 0, .07], [1320, .08, .1]], { volume: .5 }));
 }
 
 let changeT = 0;
@@ -4420,7 +4420,7 @@ function remindTick() {
             if (!title) return;
             fc.ui.toast(title, { icon: 'calendar', sub: L.lb.name + (ev.ft ? ' · FT' + ev.ft : ''), ms: 12000,
                 actions: [{ label: T('Open'), fn: () => { openLobby(L.lb.id); view.tab = 'events'; renderPage(); } }] });
-            fc.sound.tone([[660, 0, .08], [880, .1, .08], [1320, .2, .12]], { volume: .5 });
+            fc.sound.notify('event', () => fc.sound.tone([[660, 0, .08], [880, .1, .08], [1320, .2, .12]], { volume: .5 }));
         });
         if (view.page && view.id === L.lb.id && view.muteEnd && t >= view.muteEnd) changed(L.lb.id);
     });

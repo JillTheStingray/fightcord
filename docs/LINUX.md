@@ -58,11 +58,15 @@ uninstall copies.
 
 ## Flatpak
 
-The Flatpak package is **not moddable yet**. It installs Fightcade under `/app`, which is
+The Flatpak package is **not moddable**. It installs Fightcade under `/app`, which is
 read-only, and its Flathub manifest only exposes a fixed list of files as writable; the inject
 folder is not one of them. `install.sh` detects this and says so instead of failing halfway.
 
-Making it work needs a change in the Flathub packaging (a separate repository):
+**Status (November 2026):** the change below was proposed to the Flathub package and declined: keeping
+the Flatpak read-only, with no code that can be changed inside it, is on purpose. So the Flatpak stays
+unsupported. Use the official tarball from https://www.fightcade.com/download/linux for Fightcord.
+
+For reference, making it work would need this change in the Flathub packaging (a separate repository):
 
 1. symlink `fc2-electron/resources/app/inject` to `/var/data/inject` (the directory Flatpak keeps
    across updates) and `emulator/fbneo/ui` to `/var/data/ui`, and

@@ -157,7 +157,7 @@ function client(name, relay) {
         t: Object.assign((s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? v[k] : m)), { plural: (n, a, b) => (n === 1 ? a : b).replace('{n}', n), locale: () => 'en-US' }),
         fmt: { esc: (s) => String(s), short: (s) => String(s) },
         data: { hashColor: () => '#fff', avatarUrl: () => '', artUrl: () => '' },
-        sound: { tone() {}, duck() {} },
+        sound: { tone() {}, duck() {}, notify(k, fb) { return fb ? fb() : false; } },
         log: Object.assign(() => {}, { warn() {} }),
         ui: { style() {}, toast: (t, o) => { toasts.push(t + (o && o.sub ? ' / ' + o.sub : '')); return { close() {} }; }, header: { place() {} } },
         app: {
@@ -225,7 +225,7 @@ test('end to end: create, invite, chat, remove someone, old code refused, new co
         dave.mod.open && dave.mod._loadOld(lb.id);
         await until(() => dave.mod._room(lb.id).visible().some(m => m.x === 'sure'), 4000);
         await until(() => dave.mod._room(lb.id).visible().some(m => m.x === 'just us now'), 4000);
-        assert.equal(relay.stored.every(ev => !/Friday|sure|Bob/.test(ev.content)), true, 'the relay only sees ciphertext');
+        assert.equal(require('./sealed.js').leak(relay.stored, ['Friday', 'sure', 'Bob']), '', 'the relay only sees ciphertext');
     } finally {
         [alice, bob, carol, dave].forEach(c => c.stop());
     }

@@ -40,7 +40,8 @@ const DEFAULTS = {
     bgBlur: 0,             // px
     bgFit: 'cover',        // cover = fill the window, contain = show it whole
     bgPos: 'center',       // center | top | bottom | left | right
-    bgSafe: true           // keep text readable: the veil never goes lighter than the picture needs
+    bgSafe: true,          // keep text readable: the veil never goes lighter than the picture needs
+    bgGames: {}            // 4.1: rom -> { file: 'theme-background.<rom>.<ext>', name } shown in that game's channel instead
 };
 
 const N_ = (s) => s;          // translated where shown
@@ -1138,14 +1139,34 @@ function applyWall(html, on) {
 // GIFs: still <-> moving as Fightcade comes to the front or goes behind
 function onWallFocus() { if (wall.gif) applyWall(document.documentElement, !!config.enabled); }
 
-function dropWall() {
-    [wall.url, wall.still].forEach(u => { if (u && /^blob:/.test(u)) { try { URL.revokeObjectURL(u); } catch (e) { /* gone */ } } });
-    wall.url = wall.still = '';
-    wall.file = '';
-    wall.gif = false;
-    wall.spot = null;
-    wall.floor = 0;
+// 4.1: the last few pictures stay read and measured, so going from game to game swaps at once
+const wallCache = new Map();                       // file -> { url, still, gif, spot }
+const WALL_KEEP = 4;
+const revoke = (u) => { if (u && /^blob:/.test(u)) { try { URL.revokeObjectURL(u); } catch (e) { /* gone */ } } };
+
+function showEntry(file, en) {
+    wall.file = file || '';
+    wall.entry = en || null;
+    wall.url = en ? en.url : '';
+    wall.still = en ? en.still : '';
+    wall.gif = !!(en && en.gif);
+    wall.spot = en ? en.spot : null;
+    wall.floor = wall.spot ? readableDim(wall.spot, textHex()) : 0;
     wall.sig = '';
+}
+
+function forgetPicture(file) {
+    const en = wallCache.get(file);
+    if (en) { revoke(en.url); revoke(en.still); wallCache.delete(file); }
+    if (wall.file === file) showEntry('', null);
+    if (wall.failed === file) wall.failed = '';
+}
+
+function dropWall() {
+    wallCache.forEach(en => { revoke(en.url); revoke(en.still); });
+    wallCache.clear();
+    wall.failed = '';
+    showEntry('', null);
 }
 
 // how bright the text sits on: from the palette in use (the Custom colours, or the preset's)
@@ -1157,7 +1178,7 @@ function textHex() {
 
 // look at the picture once: its bright spots (-> the Darken floor) and, for a GIF, a still first frame
 function measureWall() {
-    const url = wall.url, file = wall.file;
+    const url = wall.url, file = wall.file, en = wall.entry;
     if (!url || typeof Image !== 'function') return;
     const img = new Image();
     img.onload = () => {
@@ -1168,6 +1189,7 @@ function measureWall() {
             const x = c.getContext('2d');
             x.drawImage(img, 0, 0, 64, 36);
             wall.spot = brightSpot(x.getImageData(0, 0, 64, 36).data);
+            if (en) en.spot = wall.spot;
             wall.floor = readableDim(wall.spot, textHex());
             if (wall.gif) {
                 const s = document.createElement('canvas');
@@ -1178,6 +1200,7 @@ function measureWall() {
                 s.toBlob((bl) => {
                     if (!bl || wall.url !== url) return;
                     wall.still = URL.createObjectURL(bl);
+                    if (en) en.still = wall.still;
                     applyWall(document.documentElement, !!config.enabled);
                 }, 'image/png');
             }
@@ -1190,42 +1213,88 @@ function measureWall() {
     img.src = url;
 }
 
+// 4.1: a game can have its own picture (its channel shows it; everywhere else shows the main one)
+const romKey = (rom) => String(rom || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 40);
+function hereRom() { try { return fc && fc.app ? romKey(fc.app.activeGameId()) : ''; } catch (e) { return ''; } }
+function gamePic(rom) { const g = rom && config.bgGames && config.bgGames[rom]; return g && g.file ? g : null; }
+function gameName(rom) {
+    try { const c = fc.app.channels().find(ch => ch && romKey(ch.gameid) === rom); if (c && c.name) return String(c.name).replace(/\s*[([][^)\]]*[)\]]/g, '').trim() || String(c.name); } catch (e) { /* no channel list */ }
+    return rom;
+}
+// the main picture is theme-background.<ext>; a game's is theme-background.<rom>.<ext> (uninstall keeps theme-background.* either way)
+const picName = (r, ext) => 'theme-background.' + (r ? r + '.' : '') + ext;
+const MAIN_PIC = /^theme-background\.\w+$/;
+const gameRoms = () => Object.keys(config.bgGames || {}).filter(r => gamePic(r));
+const anyPicture = () => !!config.bgFile || gameRoms().length > 0;
+// the file for the screen you're on
+function wantFile() { const g = gamePic(hereRom()); return g ? g.file : (config.bgFile || ''); }
+
 // the picture lives in its own file (the config stays small)
 function loadBackground() {
-    if (wall.file === config.bgFile && (wall.url || !config.bgFile)) return;
-    dropWall();
-    if (!config.bgFile) return;
+    const rom = hereRom();
+    if (rom !== wall.rom) { wall.rom = rom; if (fc.settings && fc.settings.refresh) fc.settings.refresh('background'); }   // its "In <game>" row
+    const want = wantFile();
+    if (wall.file === want && (wall.url || !want)) return;
+    if (want && wall.failed === want) return;      // missing: don't try on every change
+    let en = wallCache.get(want);
+    if (!want) { showEntry('', null); return; }
+    if (en) {                                       // most recent last
+        wallCache.delete(want);
+        wallCache.set(want, en);
+        showEntry(want, en);
+        if (!en.spot) measureWall();
+        return;
+    }
     try {
-        const buf = fs.readFileSync(fc.files.path(config.bgFile));
-        const ext = ((config.bgFile.match(/\.(\w+)$/) || [])[1] || 'png').toLowerCase();
+        const buf = fs.readFileSync(fc.files.path(want));
+        const ext = ((want.match(/\.(\w+)$/) || [])[1] || 'png').toLowerCase();
         const type = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);
-        wall.file = config.bgFile;
-        wall.gif = ext === 'gif';
-        wall.url = typeof Blob === 'function' && URL.createObjectURL ? URL.createObjectURL(new Blob([buf], { type }))
+        const url = typeof Blob === 'function' && URL.createObjectURL ? URL.createObjectURL(new Blob([buf], { type }))
             : 'data:' + type + ';base64,' + buf.toString('base64');
+        en = { url, still: '', gif: ext === 'gif', spot: null };
+        wallCache.set(want, en);
+        for (const k of wallCache.keys()) {
+            if (wallCache.size <= WALL_KEEP) break;
+            if (k !== want && k !== wall.file) { const o = wallCache.get(k); revoke(o.url); revoke(o.still); wallCache.delete(k); }
+        }
+        showEntry(want, en);
         measureWall();
-    } catch (e) { fc.log.warn('background picture missing', config.bgFile); }
+    } catch (e) {
+        wall.failed = want;
+        showEntry('', null);
+        fc.log.warn('background picture missing', want);
+    }
 }
 
-// a picture as a data: URL -> its file (one at a time). '' when fine, else why not
-function saveBackground(dataUrl) {
+// a picture as a data: URL -> its file (one per game, one main). '' when fine, else why not
+function saveBackground(dataUrl, rom) {
     const m = /^data:image\/(png|jpe?g|gif|webp);base64,(.+)$/i.exec(dataUrl || '');
     if (!m) return 'not a picture';
     const ext = m[1].toLowerCase() === 'jpeg' ? 'jpg' : m[1].toLowerCase();
     const buf = Buffer.from(m[2], 'base64');
     if (tooBig(ext, buf.length)) return 'too big';
-    fc.files.list('', /^theme-background\./).forEach(f => { try { fs.unlinkSync(fc.files.path(f)); } catch (e) { /* gone */ } });
-    const name = 'theme-background.' + ext;
+    const r = romKey(rom);
+    clearPictureFiles(r);
+    const name = picName(r, ext);
     fs.writeFileSync(fc.files.path(name), buf);
-    config.bgFile = name;
-    wall.file = '';                                  // read it again
+    if (r) {
+        if (!config.bgGames || typeof config.bgGames !== 'object') config.bgGames = {};
+        config.bgGames[r] = { file: name, name: gameName(r) };
+    } else config.bgFile = name;
     return '';
 }
 
-function removeBackground() {
-    fc.files.list('', /^theme-background\./).forEach(f => { try { fs.unlinkSync(fc.files.path(f)); } catch (e) { /* gone */ } });
-    config.bgFile = '';
-    dropWall();
+function clearPictureFiles(r) {
+    const re = r ? new RegExp('^theme-background\\.' + r + '\\.\\w+$') : MAIN_PIC;
+    fc.files.list('', re).forEach(f => { forgetPicture(f); try { fs.unlinkSync(fc.files.path(f)); } catch (e) { /* gone */ } });
+}
+
+function removeBackground(rom) {
+    const r = romKey(rom);
+    clearPictureFiles(r);
+    if (r) { if (config.bgGames) delete config.bgGames[r]; } else config.bgFile = '';
+    showEntry('', null);
+    loadBackground();                               // what's left: the main picture, or none
 }
 
 // share a theme as text: FCTHEME:<base64 json> (without the background picture; how it's shown goes along)
@@ -1585,25 +1654,40 @@ function wire(el) {
 const FITS = [['cover', N_('Fill the window')], ['contain', N_('Show it whole')]];
 const POSITIONS = [['center', N_('Middle')], ['top', N_('Top')], ['bottom', N_('Bottom')], ['left', N_('Left')], ['right', N_('Right')]];
 
+// a picked file's thumbnail, when it's been read already
+const thumbOf = (file) => { const en = file && wallCache.get(file); return en ? (en.still || en.url) : ''; };
+const shortGame = (n) => fc.fmt.short(String(n || ''), 60);
+
 function bgBlockHtml() {
-    const has = !!config.bgFile;
+    const has = !!config.bgFile, any = anyPicture();
+    const rom = hereRom(), mine = gamePic(rom), others = gameRoms().filter(r => r !== rom);
+    const thumb = (file) => { const u = thumbOf(file); return u ? `<span class="dcBgThumb" style="background-image:url('${E(u)}')"></span>` : ''; };
     const dim = Math.round(wallDim() * 100), floor = Math.round(wall.floor * 100);
     const field = (label, hint, ctl, hide) => `<div class="fc-field"${hide ? ' hidden' : ''}><span class="fc-field-text"><b>${E(T(label))}</b>${hint ? `<small>${E(hint)}</small>` : ''}</span>${ctl}</div>`;
     const sel = (key, opts) => `<select class="fc-select" data-bg="${key}">${opts.map(([v, l]) => `<option value="${v}"${v === config[key] ? ' selected' : ''}>${E(T(l))}</option>`).join('')}</select>`;
+    const isGif = (f) => /\.gif$/i.test(f || '');
     const status = !has ? T('A picture or GIF from your PC: pictures up to {pic} MB, GIFs up to {gif} MB', { pic: BG_MB, gif: GIF_MB })
-        : wall.gif ? T('A GIF is set. It holds still while Fightcade is behind another window, like in a match.') : T('A picture is set.');
+        : isGif(config.bgFile) ? T('A GIF is set. It holds still while Fightcade is behind another window, like in a match.') : T('A picture is set.');
+    const gameRow = rom ? `<div class="fc-field dcBgPick" data-rom="${E(rom)}">${mine ? thumb(mine.file) : ''}
+            <span class="fc-field-text"><b>${E(T('In {game}', { game: shortGame(gameName(rom)) }))}</b><small>${E(mine ? T('Shows in this game instead of your main picture.')
+                : T('Uses your main picture. Pick one to show only in this game.'))}</small></span>
+            ${fc.ui.btn(mine ? N_('Change…') : N_('Choose picture…'), { kind: 'sec', size: 'sm', act: 'bgpick' })}${mine ? fc.ui.btn(has ? N_('Use main picture') : 'Remove', { kind: 'ghost', size: 'sm', act: 'bgremove' }) : ''}</div>`
+        : `<div class="fc-field"><span class="fc-field-text"><b>${E(T('Per game'))}</b><small>${E(T('Open a game’s channel to give that game its own picture.'))}</small></span></div>`;
+    const otherRows = others.map(r => `<div class="fc-field" data-rom="${E(r)}"><span class="fc-field-text"><b>${E(shortGame((config.bgGames[r] || {}).name || r))}</b><small>${E(T('Has its own picture'))}</small></span>
+            ${fc.ui.btn('Remove', { kind: 'ghost', size: 'sm', act: 'bgremove' })}</div>`).join('');
     return `<div class="fc-set-title">${E(T('Background'))} <small>${E(T('your own picture behind the whole window; only you see it'))}</small></div>
         ${config.enabled ? '' : `<div class="fc-field"><span class="fc-field-text"><small>${E(T('Turn on the Discord theme to use a background.'))}</small></span></div>`}
-        <div class="fc-field dcBgPick">${has && wall.url ? `<span class="dcBgThumb" style="background-image:url('${E(wall.still || wall.url)}')"></span>` : ''}
-            <span class="fc-field-text"><b>${E(T('Picture'))}</b><small>${E(status)}</small></span>
+        <div class="fc-field dcBgPick">${has ? thumb(config.bgFile) : ''}
+            <span class="fc-field-text"><b>${E(T('Main picture'))}</b><small>${E(status)}</small></span>
             ${fc.ui.btn(has ? N_('Change…') : N_('Choose picture…'), { kind: 'sec', size: 'sm', act: 'bgpick' })}${has ? fc.ui.btn('Remove', { kind: 'ghost', size: 'sm', act: 'bgremove' }) : ''}
             <input type="file" class="dcBgFile" accept="image/png,image/jpeg,image/webp,image/gif" style="display:none"></div>
+        ${gameRow}${otherRows}
         ${field(N_('Darken'), config.bgSafe && floor ? T('At least {n}% for this picture, so the text stays easy to read', { n: floor }) : '',
-            `<input type="range" class="fc-slider" data-bg="bgDim" min="0" max="90" value="${dim}"><span class="fc-slider-v">${dim}%</span>`, !has)}
-        ${field(N_('Blur'), '', `<input type="range" class="fc-slider" data-bg="bgBlur" min="0" max="20" value="${Math.round(+config.bgBlur || 0)}"><span class="fc-slider-v">${Math.round(+config.bgBlur || 0)}px</span>`, !has)}
-        ${field(N_('Size'), '', sel('bgFit', FITS), !has)}
-        ${field(N_('Position'), '', sel('bgPos', POSITIONS), !has)}
-        <label class="fc-field"${has ? '' : ' hidden'}><span class="fc-field-text"><b>${E(T('Keep text readable'))}</b><small>${E(T('Darkens bright pictures just enough for messages to stay easy to read'))}</small></span>
+            `<input type="range" class="fc-slider" data-bg="bgDim" min="0" max="90" value="${dim}"><span class="fc-slider-v">${dim}%</span>`, !any)}
+        ${field(N_('Blur'), '', `<input type="range" class="fc-slider" data-bg="bgBlur" min="0" max="20" value="${Math.round(+config.bgBlur || 0)}"><span class="fc-slider-v">${Math.round(+config.bgBlur || 0)}px</span>`, !any)}
+        ${field(N_('Size'), '', sel('bgFit', FITS), !any)}
+        ${field(N_('Position'), '', sel('bgPos', POSITIONS), !any)}
+        <label class="fc-field"${any ? '' : ' hidden'}><span class="fc-field-text"><b>${E(T('Keep text readable'))}</b><small>${E(T('Darkens bright pictures just enough for messages to stay easy to read'))}</small></span>
             <input type="checkbox" class="fc-switch-in" data-bg="bgSafe"${config.bgSafe ? ' checked' : ''}><i class="fc-switch"></i></label>
         <div class="dcEdMsg"></div>`;
 }
@@ -1634,12 +1718,12 @@ function bgWire(el) {
             const f = t.files && t.files[0];
             t.value = '';
             if (!f) return;
-            const gif = /gif$/i.test(f.type);
+            const gif = /gif$/i.test(f.type), forRom = t.dataset.rom || '';
             if (!/^image\/(png|jpeg|webp|gif)$/i.test(f.type)) { msg(T('Pick a PNG, JPG, WebP or GIF.'), true); return; }
             if (f.size > (gif ? GIF_MAX : BG_MAX)) { msg(gif ? T('That GIF is over {n} MB — pick a smaller one.', { n: GIF_MB }) : T('That picture is over {n} MB — pick a smaller one.', { n: BG_MB }), true); return; }
             const rd = new FileReader();
             rd.onload = () => {
-                const err = saveBackground(String(rd.result));
+                const err = saveBackground(String(rd.result), forRom);
                 if (err) { msg(T('Couldn’t use that picture ({error}).', { error: err }), true); return; }
                 loadBackground();
                 store.save();
@@ -1653,9 +1737,10 @@ function bgWire(el) {
     el.addEventListener('click', (e) => {
         const a = e.target.closest('[data-act]');
         const act = a && a.getAttribute('data-act');
-        if (act === 'bgpick') el.querySelector('.dcBgFile').click();
+        const row = a && a.closest('[data-rom]'), rom = row ? row.getAttribute('data-rom') : '';
+        if (act === 'bgpick') { const inp = el.querySelector('.dcBgFile'); inp.dataset.rom = rom; inp.click(); }
         else if (act === 'bgremove') {
-            removeBackground();
+            removeBackground(rom);
             store.save();
             refresh();
             msg(T('Background removed.'));
@@ -1687,6 +1772,7 @@ function start(f) {
     });
     config = store.data;
     if (config.bgImage) delete config.bgImage;
+    if (!config.bgGames || typeof config.bgGames !== 'object' || Array.isArray(config.bgGames)) config.bgGames = {};
     store.saveNow();                         // writes the migrated (small) config right away
     window.__fcDiscordThemeLoaded = true;
     loadBackground();
@@ -1716,7 +1802,7 @@ function start(f) {
     fc.on('own-art:changed', ownChanged);
     fc.on('modules:started', () => { if (own === undefined || own === null) ownChanged(); });
     refresh();
-    fc.watch(() => { applyClasses(); if (config.enabled) { decorateRail(); markLiveChallenges(); } });
+    fc.watch(() => { loadBackground(); applyClasses(); if (config.enabled) { decorateRail(); markLiveChallenges(); } });
     fc.cmd('theme', 'Discord theme: on / off / preset / accent / size', onThemeCmd, { args: 'on|off|art|icons|names|size N|preset X|accent X' });
     fc.settings.block({ id: 'discord-theme', section: 'appearance', order: 1, render: wire, refresh: render });
     fc.settings.block({ id: 'background', section: 'appearance', order: 4, render: bgWire, refresh: bgRender });
@@ -1739,8 +1825,9 @@ const api = {
         refresh();
     },
     // 3.11: a picture as the background (own-art.js's concept art): a data: URL -> true when set
-    setPicture(dataUrl) {
-        if (saveBackground(dataUrl)) return false;
+    // 4.1: with a rom, that game's own picture
+    setPicture(dataUrl, rom) {
+        if (saveBackground(dataUrl, rom)) return false;
         loadBackground();
         store.save();
         refresh();
@@ -1754,5 +1841,5 @@ const api = {
 };
 
 module.exports = { id: 'discord-theme', name: 'Discord theme', start, PRESETS, FONTS, GFONTS, LOOKS, onAccent,
-    readableDim, brightSpot, lum, contrast, tooBig, WALL_CSS: important(WALL_CSS) };
+    readableDim, brightSpot, lum, contrast, tooBig, romKey, picName, MAIN_PIC, WALL_CSS: important(WALL_CSS) };
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));

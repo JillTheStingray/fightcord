@@ -124,7 +124,7 @@
       mkdir: (p, o, cb) => setTimeout(() => (typeof o === 'function' ? o : cb)(null), 0)
     };
     if (m === 'path') return { join: (...a) => a.join('/'), resolve: (...a) => a.join('/'), dirname: (p) => String(p).replace(/\/[^/]*$/, '') || '.',
-      basename: (p) => String(p).split('/').pop() };
+      basename: (p) => String(p).split('/').pop(), extname: (p) => { const m = /\.[^./]*$/.exec(String(p)); return m ? m[0] : ''; } };
     throw new Error('no module ' + m);
   };
   // names from the snapshot's user list, so avatars/status have something to read

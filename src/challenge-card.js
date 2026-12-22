@@ -215,7 +215,7 @@ function onClick(k, e) {
 function ring() {
     const notes = [];
     for (let r = 0; r < 3; r++) notes.push([784, r * 0.8, 0.42, 'triangle'], [1047, r * 0.8 + 0.16, 0.42, 'triangle']);
-    fc.sound.tone(notes, { volume: 0.5 });
+    fc.sound.notify('challenge', () => fc.sound.tone(notes, { volume: 0.5 }));
 }
 
 // a dry run from the settings block

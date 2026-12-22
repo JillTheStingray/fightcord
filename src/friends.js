@@ -148,7 +148,7 @@ function alert(k, title, sub, name, kind) {
     if (st && st.quiet && st.quiet()) return;           // streaming: it would name them on screen
     fc.ui.toast(title, { sub, icon: 'star', kind: 'warning', ms: 7000, onClick: open,
         actions: kind === 'match' && watchUrl(statusOf(name)) ? [{ label: 'Watch', fn: () => openUri(watchUrl(statusOf(name))) }] : [] });
-    if (cfg.sound) fc.sound.play('ping');
+    if (cfg.sound) fc.sound.notify('friend', () => fc.sound.play('ping'));
 }
 
 /* ----------------------------------------------------- latest match lookups */

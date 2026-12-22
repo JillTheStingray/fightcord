@@ -66,3 +66,15 @@ test('background: everything waits for html.dc-wall, and floating plates stay so
     // important() would void every declaration inside a keyframe
     assert.doesNotMatch(theme.WALL_CSS, /@keyframes/);
 });
+
+test('4.1 per game: a game picture is its own file the uninstallers keep, and replacing the main one leaves it alone', () => {
+    assert.equal(theme.romKey('SFIII3NR1'), 'sfiii3nr1');
+    assert.equal(theme.romKey('../../x y'), 'xy', 'no path tricks in a file name');
+    assert.equal(theme.picName('', 'png'), 'theme-background.png');
+    assert.equal(theme.picName('sfiii3nr1', 'gif'), 'theme-background.sfiii3nr1.gif');
+    // FightcordSetup.cs + install.sh keep theme-background.* (a glob: anything after the first dot)
+    assert.match(theme.picName('kof98', 'webp'), /^theme-background\..+$/);
+    // the main picture's clean-up only matches main pictures
+    assert.ok(theme.MAIN_PIC.test('theme-background.jpg'));
+    assert.ok(!theme.MAIN_PIC.test('theme-background.sfiii3nr1.png'));
+});

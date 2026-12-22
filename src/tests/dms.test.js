@@ -182,7 +182,7 @@ function client(name, relay, stores) {
         t: Object.assign((s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? v[k] : m)), { plural: (n, a, b) => (n === 1 ? a : b).replace('{n}', n), locale: () => 'en-US' }),
         fmt: { esc: (s) => String(s), short: (s) => String(s), ago: () => 'now', plural: (n, w) => n + ' ' + w + (n === 1 ? '' : 's') },
         data: { hashColor: () => '#fff', avatarUrl: () => '', artUrl: () => '' },
-        sound: { tone() {}, duck() {}, play() {} },
+        sound: { tone() {}, duck() {}, play() {}, notify(k, fb) { return fb ? fb() : false; } },
         log: Object.assign(() => {}, { warn() {} }),
         ui: { style() {}, toast: (t, o) => { toasts.push({ t, o: o || {} }); return { close() {} }; }, header: { place() {} }, dnd: () => !!fc.dndOn, attention: (t, o) => { alerts.push({ t, o: o || {} }); return true; } },
         app: {
@@ -243,7 +243,7 @@ test('end to end: a friend request, accepted; DMs both ways, also while one of y
         await until(() => { const rm = roomWith(bob, alice.id); return rm && rm.visible().some(m => m.x === 'you there?'); });
         assert.equal(bob.dm().friends.length, 1, 'still friends after a restart');
         assert.equal(bob.dm().in.length, 0, 'the old request doesn’t come back');
-        assert.ok(relay.stored.every(ev => !/rematch|FT10|you there|Alice|Bob/.test(ev.content)), 'the relay only sees ciphertext');
+        assert.equal(require('./sealed.js').leak(relay.stored, ['rematch', 'FT10', 'you there', 'Alice', 'Bob']), '', 'the relay only sees ciphertext');
     } finally {
         [alice, bob].forEach(c => c.stop());
     }

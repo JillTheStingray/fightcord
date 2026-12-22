@@ -1,5 +1,18 @@
 # Changelog
 
+## 4.1.0
+
+> A picture for each game, and your own sounds for messages, challenges and more
+
+- **A picture for each game:** Settings → Appearance → Background now has a row for the game you're in. Pick a
+  picture or GIF there and that game's channel shows it instead of your main picture; everywhere else keeps the
+  main one. Use main picture (or Remove) takes it away again. Going from game to game swaps the picture at once.
+- **Your own sounds:** Settings → Music → Your own sounds lets you pick a WAV, MP3 or OGG clip (up to 2 MB) for
+  direct messages, mentions, challenges, voice calls, friends and lobby events, with a play button to try it.
+  Use built-in puts the old sound back. A clip plays for up to 8 seconds.
+- The match screens' sounds (VS, win, lose, draw and goals) can be picked there too, so you no longer have to copy
+  files into the folder yourself. Your clips stay when you uninstall or update.
+
 ## 4.0.3
 
 > Put your own picture or GIF behind the whole Fightcade window

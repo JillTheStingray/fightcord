@@ -197,7 +197,7 @@ function client(name, relay, stores) {
         t: Object.assign((s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? v[k] : m)), { plural: (k, a, b) => (k === 1 ? a : b).replace('{n}', k), locale: () => 'en-US' }),
         fmt: { esc: (s) => String(s), short: (s) => String(s), ago: () => 'now', plural: (k, w) => k + ' ' + w + (k === 1 ? '' : 's') },
         data: { hashColor: () => '#fff', avatarUrl: () => '', artUrl: () => '' },
-        sound: { tone() {}, duck() {}, play() {} },
+        sound: { tone() {}, duck() {}, play() {}, notify(k, fb) { return fb ? fb() : false; } },
         log: Object.assign(() => {}, { warn() {} }),
         ui: { style() {}, toast: (t, o) => { toasts.push({ t, o: o || {} }); return { close() {} }; }, header: { place() {} }, dnd: () => false, attention: () => true, icon: () => '', copy: () => true },
         app: {
@@ -271,7 +271,7 @@ test('end to end: a group DM of three friends; edits, deletes, a name, a removal
         await until(() => sees(ben, gid, 'just us now'));
         await settle(300);
         assert.ok(!sees(cy, gid, 'just us now'), 'the removed one reads nothing new');
-        assert.ok(relay.stored.every(ev => !/FT5s|urien|Friday crew|just us/i.test(ev.content)), 'the relay only sees ciphertext');
+        assert.equal(require('./sealed.js').leak(relay.stored, ['FT5s', 'urien', 'Friday crew', 'just us']), '', 'the relay only sees ciphertext');
     } finally {
         [ann, ben, cy].forEach(c => c.stop());
     }

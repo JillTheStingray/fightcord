@@ -3011,8 +3011,73 @@ const sound = {
         } catch (e) { return null; }
     },
     duck(on) { emit('sound:duck', !!on); },
-    names: () => Object.keys(SOUNDS)
+    names: () => Object.keys(SOUNDS),
+
+    // 4.1: your own clips. <kind>.wav/.mp3/.ogg in the sounds folder the match screens already use
+    // (inject/fightcord/match-screens, which uninstall keeps). A clip plays instead of the built-in
+    // sound; with none, `fallback` plays. Clips stop after CLIP_MAX_S so a long song can't take over
+    kinds: () => SOUND_KINDS.slice(),
+    dir: () => path.join(DIR, 'match-screens'),
+    custom(kind) {
+        if (!/^[a-z]+$/.test(kind || '')) return '';
+        for (const ext of CLIP_EXT) {
+            const f = path.join(sound.dir(), kind + '.' + ext);
+            try { fs.statSync(f); return f; } catch (e) { /* not this one */ }
+        }
+        return '';
+    },
+    customUrl(kind) {
+        const file = sound.custom(kind);
+        if (!file) return '';
+        let st;
+        try { st = fs.statSync(file); } catch (e) { return ''; }
+        const c = clipCache[kind];
+        if (c && c.file === file && c.mtime === st.mtimeMs) return c.url;
+        if (c) { try { URL.revokeObjectURL(c.url); } catch (e) { /* gone */ } }
+        try {
+            const ext = path.extname(file).slice(1).toLowerCase();
+            const url = URL.createObjectURL(new Blob([fs.readFileSync(file)], { type: CLIP_MIME[ext] }));
+            clipCache[kind] = { file, mtime: st.mtimeMs, url };
+            return url;
+        } catch (e) { return ''; }
+    },
+    notify(kind, fallback, o) {
+        const url = sound.customUrl(kind);
+        if (!url) return fallback ? fallback() : false;
+        const a = sound.file(url, o);
+        if (a) setTimeout(() => { try { a.pause(); } catch (e) { /* done */ } }, Math.min(CLIP_MAX_S, (o && o.max) || CLIP_MAX_S) * 1000);
+        return !!a;
+    },
+    // a picked file (name + bytes) -> <kind>.<ext> in the sounds folder. '' when fine, else why not
+    setCustom(kind, name, buf) {
+        if (!/^[a-z]+$/.test(kind || '')) return 'bad kind';
+        const ext = (String(name || '').match(/\.(\w+)$/) || [])[1];
+        const e = ext && ext.toLowerCase();
+        if (CLIP_EXT.indexOf(e) < 0) return 'type';
+        if (!buf || buf.length > CLIP_MAX_MB * 1024 * 1024) return 'size';
+        try {
+            fs.mkdirSync(sound.dir(), { recursive: true });
+            sound.clearCustom(kind);
+            fs.writeFileSync(path.join(sound.dir(), kind + '.' + e), buf);
+        } catch (err) { return err.message || 'write'; }
+        emit('sound:custom', { kind });
+        return '';
+    },
+    clearCustom(kind) {
+        CLIP_EXT.forEach(ext => { try { fs.unlinkSync(path.join(sound.dir(), kind + '.' + ext)); } catch (e) { /* none */ } });
+        const c = clipCache[kind];
+        if (c) { try { URL.revokeObjectURL(c.url); } catch (e) { /* gone */ } delete clipCache[kind]; }
+        emit('sound:custom', { kind });
+    }
 };
+// the notifications you can give your own clip (the match screens' vs/win/lose/draw/goal live in the same folder)
+const SOUND_KINDS = ['dm', 'mention', 'challenge', 'call', 'friend', 'event'];
+const CLIP_EXT = ['wav', 'mp3', 'ogg'];
+const CLIP_MIME = { wav: 'audio/wav', mp3: 'audio/mpeg', ogg: 'audio/ogg' };
+const CLIP_MAX_MB = 2, CLIP_MAX_S = 8;
+sound.maxMb = CLIP_MAX_MB;
+sound.maxSeconds = CLIP_MAX_S;
+const clipCache = {};
 
 /* =================================================================== diagnostics */
 
@@ -3209,7 +3274,7 @@ module.exports.CORE_API = CORE_API;
 module.exports._test = {
     settingsApi: () => settingsFor(CORE),
     valueText: (f, v) => valueText(f, v),
-    fmt, data, history, emu, api, apiState, modules, makeOwner, fault, guard, emit, eventsFor, configFor, tickFor, runTasks, tasks,
+    fmt, data, sound, history, emu, api, apiState, modules, makeOwner, fault, guard, emit, eventsFor, configFor, tickFor, runTasks, tasks,
     exportAll, importAll, flushStores, inChain, installChallengeHook, hooksFor, diag, diagText, ui, elo, recordElo, boot, tr, setLang, pickLang, N_,
     setDir(d) { DIR = d; historyCache = null; emuAt = 0; stores.clear(); },
     setRoot(r) { FCADE = r; },
