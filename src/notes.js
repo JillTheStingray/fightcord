@@ -427,7 +427,7 @@ function edit(name, rect) {
 // the tag list: colour + name per tag, + Add
 function renderTags(el) {
     const n = Object.keys(cfg.people).length;
-    el.innerHTML = `<div class="fc-set-title">${E(T('Player notes & tags'))} <small>— ${E(T.plural(n, '{n} player noted', '{n} players noted'))} · ${E(T('only on your PC'))} · /note name</small></div>
+    el.innerHTML = `<div class="fc-set-title">${E(T('Player notes & tags'))} <small>${E(T.plural(n, '{n} player noted', '{n} players noted'))} · ${E(T('only on your PC'))} · /note name</small></div>
         <div class="ntTagList">${cfg.tags.map((t, i) => `<div class="fc-field ntTagRow" data-i="${i}">
             <input type="color" class="fc-input fc-color" value="${E(t.color)}" data-f="color">
             <input type="text" class="fc-input" value="${E(t.label)}" data-f="label" maxlength="24">
@@ -472,7 +472,7 @@ const CSS = `
 #ntEdit .ntPick { display: grid; grid-template-columns: repeat(auto-fill, 32px); grid-gap: 4px; margin: 0 0 10px; }
 #ntEdit .ntPick button { display: block; width: 32px; height: 32px; padding: 1px; border: 0; border-radius: 9px; background: none; cursor: pointer; opacity: .55;
     transition: opacity var(--fc-fast), box-shadow var(--fc-fast); }
-#ntEdit .ntPick button:hover, #ntEdit .ntPick button:focus-visible { opacity: .9; }
+#ntEdit .ntPick button:hover, html.fc-keys #ntEdit .ntPick button:focus { opacity: .9; }
 #ntEdit .ntPick button.sug { opacity: .85; box-shadow: inset 0 0 0 1.5px var(--fc-tint-4); }
 #ntEdit .ntPick button.on { opacity: 1; box-shadow: 0 0 0 2px var(--fc-accent); }
 .ntChip::before { content: ''; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--c); flex: none; }

@@ -144,7 +144,7 @@ function Relay() {
 }
 
 // a Fightcord with just what lobbies.js uses, for one player
-function client(name, relay) {
+function client(name, relay, mods) {
     delete require.cache[require.resolve(LB_FILE)];
     const mod = require(LB_FILE);
     const stores = {}, disposers = [], toasts = [];
@@ -153,7 +153,7 @@ function client(name, relay) {
         own: (f) => disposers.push(f),
         watch() {}, emit() {}, on() {},
         settings: { section() {}, block() {}, refresh() {} },
-        modules: { get: () => null },
+        modules: { get: (id) => (mods && mods[id]) || null },
         t: Object.assign((s, v) => String(s).replace(/\{(\w+)\}/g, (m, k) => (v && v[k] != null ? v[k] : m)), { plural: (n, a, b) => (n === 1 ? a : b).replace('{n}', n), locale: () => 'en-US' }),
         fmt: { esc: (s) => String(s), short: (s) => String(s) },
         data: { hashColor: () => '#fff', avatarUrl: () => '', artUrl: () => '' },
@@ -228,6 +228,62 @@ test('end to end: create, invite, chat, remove someone, old code refused, new co
         assert.equal(require('./sealed.js').leak(relay.stored, ['Friday', 'sure', 'Bob']), '', 'the relay only sees ciphertext');
     } finally {
         [alice, bob, carol, dave].forEach(c => c.stop());
+    }
+});
+
+test('4.2 end to end: a poll and a tournament; whoever joins afterwards sees both', async () => {
+    const TN = require('../lobby-tournament.js');
+    const relay = Relay(), mods = { 'lobby-tournament': TN };
+    const alice = client('Alice', relay, mods), bob = client('Bob', relay, mods), carol = client('Carol', relay, mods);
+    const late = [];
+    TN.start(alice.fc);
+    try {
+        await settle(50);
+        const { id } = alice.mod.create('Cup night', 'SF3 channel', 'sfiii3nr1');
+        const code = alice.mod.code(id);
+        assert.ok(bob.mod.join(await bob.mod.lookup(code)));
+        assert.ok(carol.mod.join(await carol.mod.lookup(code)));
+        await until(() => alice.mod._room(id).active().length === 3);
+        const pk = (n) => alice.mod._room(id).active().find(m => m.n === n).pk;
+
+        assert.ok(alice.mod.sendPoll(id, 'FT3 or FT5?', ['FT3', 'FT5']));
+        const poll = (c) => { const r = c.mod._room(id), m = r.visible().find(x => x.poll); return m && Object.assign(r.poll(m), { id: m.id }); };
+        await until(() => poll(bob) && poll(carol));
+        assert.ok(bob.mod.vote(id, poll(bob).id, 1));
+        assert.ok(carol.mod.vote(id, poll(carol).id, 0));
+        await until(() => poll(alice).total === 2 && poll(carol).total === 2);
+
+        assert.equal(bob.mod._tn.modPost(id, { t: 'tn', k: 'nope', name: 'x', ft: 3 }), false, 'only the owner and moderators');
+        assert.ok(alice.mod._tn.modPost(id, { t: 'tn', k: 'cup', name: 'Friday cup', ft: 3 }));
+        const cup = (c) => TN.tournaments(c.mod._room(id))[0];
+        await until(() => cup(bob) && cup(carol));
+        [alice, bob, carol].forEach(c => assert.ok(c.mod._tn.memberPost(id, { t: 'tn-in', k: 'cup', on: true })));
+        await until(() => cup(alice).players.length === 3);
+        assert.ok(alice.mod._tn.modPost(id, { t: 'tn-go', k: 'cup', order: ['Alice', 'Bob', 'Carol'].map(n => [pk(n), n]) }));
+        await until(() => cup(bob) && cup(bob).br && cup(carol).br);
+        await settle(20);
+        // Bob beats Carol, then Alice: the normal set reports are enough (the last one only from the loser)
+        bob.mod.reportSet({ opp: 'Carol', quark: 'q1', rom: 'sfiii3nr1', mine: 3, theirs: 1 });
+        carol.mod.reportSet({ opp: 'Bob', quark: 'q1', rom: 'sfiii3nr1', mine: 1, theirs: 3 });
+        await until(() => cup(alice).br.rounds[1][0].state === 'open');
+        await settle(20);
+        alice.mod.reportSet({ opp: 'Bob', quark: 'q2', rom: 'sfiii3nr1', mine: 2, theirs: 3 });
+        await until(() => [alice, bob, carol].every(c => cup(c).state === 'done'));
+        assert.equal(cup(carol).br.champ, pk('Bob'));
+        // the organizer's Fightcord wrote it down, once each
+        await until(() => cup(alice).br.rounds[1][0].saved, 6000);
+        assert.deepEqual(TN.unsaved(cup(alice)), []);
+        assert.equal(alice.mod._room(id).modded('tn-res').length, 2);
+
+        const dave = client('Dave', relay, mods);
+        late.push(dave);
+        await settle(50);
+        assert.ok(dave.mod.join(await dave.mod.lookup(code)));
+        await until(() => cup(dave) && cup(dave).state === 'done' && poll(dave) && poll(dave).total === 2);
+        assert.equal(cup(dave).br.champ, pk('Bob'));
+        assert.equal(require('./sealed.js').leak(relay.stored, ['Friday cup', 'FT5?', 'Bob']), '', 'the relay only sees ciphertext');
+    } finally {
+        [alice, bob, carol].concat(late).forEach(c => c.stop());
     }
 });
 
@@ -330,7 +386,8 @@ test('the voice room: everyone gets one line to everyone else (fake WebRTC)', as
         close() { this.connectionState = 'closed'; }
     }
     const track = { enabled: true, stop() {} };
-    const fakeRtc = { getMic: async () => ({ getAudioTracks: () => [track], getTracks: () => [track] }), meter: () => Object.assign(() => 0, { stop() {} }),
+    const mic = { getAudioTracks: () => [track], getTracks: () => [track] };
+    const fakeRtc = { getMic: async () => mic, useMic: async (x) => { x.mic = mic; x.micLevel = () => 0; return true; }, meter: () => Object.assign(() => 0, { stop() {} }),
         gathered: async (pc) => pc.localDescription, gate: V.gate, ICE: [], settings: () => ({}), hotkey() {} };
     const realRtc = V.rtc;
     V.rtc = fakeRtc;

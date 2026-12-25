@@ -45,3 +45,19 @@ test('hub: ranking rows and search', () => {
     assert.equal(hub.searchRanks(rows, '  ').length, 2);
     assert.equal(hub.searchRanks(rows, 'zzz').length, 0);
 });
+
+test('player pictures: people online are never dropped, so a full list settles (4.2)', () => {
+    const H = require('../game-hub.js');
+    const seen = {}, users = {};
+    for (let i = 0; i < 10; i++) seen['old' + i] = 'g';
+    for (let i = 0; i < 8; i++) users['On' + i] = { gravatar: 'g' + i };
+    assert.equal(H.noteAvatars(seen, users, 12), true);
+    assert.equal(Object.keys(seen).length, 12);
+    assert.ok(Object.keys(users).every(n => seen[n.toLowerCase()]));
+    assert.ok(!seen.old0 && seen.old9, 'the longest gone went first');
+    assert.equal(H.noteAvatars(seen, users, 12), false, 'the next pass has nothing to save');
+    // more people online than places: everyone online stays, and it still settles
+    assert.equal(H.noteAvatars(seen, users, 5), true);
+    assert.equal(Object.keys(seen).length, 8);
+    assert.equal(H.noteAvatars(seen, users, 5), false);
+});

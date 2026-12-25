@@ -261,7 +261,7 @@ function blockHtml() {
     const types = Object.keys(TYPES).filter(k => !isFight(k)).map(opt).join('') +
         (fightOk ? `<optgroup label="${E(T('In 3rd Strike matches'))}">${Object.keys(TYPES).filter(isFight).map(opt).join('')}</optgroup>` : '');
     const scopes = Object.keys(SCOPES).map(k => `<option value="${k}">${E(T(SCOPES[k]))}</option>`).join('');
-    return `<div class="fc-set-title">${E(T('Training goals'))} <small>— ${E(T('days and sessions run 5 AM to 5 AM'))}</small></div>
+    return `<div class="fc-set-title">${E(T('Training goals'))} <small>${E(T('days and sessions run 5 AM to 5 AM'))}</small></div>
         ${rs.length ? `<div class="fcglList">${rs.map(({ g, r }) => `<div class="fcglRow${r.done ? ' done' : ''}">${fc.ui.ring(r.frac, { size: 36, stroke: 4, color: r.done ? 'var(--fc-success)' : 'var(--fc-accent)', label: r.done ? '✓' : Math.round(r.frac * 100) + '%' })}` +
             `<div class="tx"><b>${E(r.text)}</b><span>${E(T(SCOPES[g.scope]))} · ${E(r.detail)}</span></div>${fc.ui.btn('', { kind: 'ghost', size: 'sm', icon: 'trash', title: 'Remove this goal', attrs: `data-del="${E(g.id)}"` })}</div>`).join('')}</div>`
             : `<div class="fc-note">${E(T('No goals yet. Pick one below or make your own.'))}</div>`}

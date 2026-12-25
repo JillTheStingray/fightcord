@@ -83,7 +83,8 @@ function readRow(row) {
     const h = box.querySelector('h3'), a = box.querySelector('a[href]');
     return parseEndgame({ text: h ? h.textContent : '', href: a ? a.getAttribute('href') : '' }, fc.app.me());
 }
-const chanOf = (row) => { const w = row.closest('.channelWrapper'); return (w && w.__vue__ && w.__vue__.channel && w.__vue__.channel.name) || fc.app.activeChannelId() || ''; };
+// the channel whose chat it's in, which needn't be the one on screen
+const chanOf = (row) => (fc.app.channelOf(row) || {}).id || fc.app.activeChannelId() || '';
 const shortGame = (full) => String(full || '').replace(/\s*\([^)]*\)\s*$/, '');
 
 // one side: their character's face (when we know it), their avatar on its corner, name, flag, rank, WIN/LOSS
@@ -117,7 +118,7 @@ function scoreFor(r, set) {
 function cardHtml(r, set, row) {
     const rom = r.rom || (set && set.rom) || '';
     const ch = fc.app.channel ? fc.app.channel(chanOf(row)) : null;
-    const game = shortGame((set && (set.game || set.channel)) || (ch && ch.name) || '');
+    const game = shortGame((set && (set.channel || set.game)) || (ch && ch.name) || '');
     const { mine, theirs } = scoreFor(r, set);
     const outcome = r.outcome || (set && set.result) || (mine != null && theirs != null && (mine || theirs) ? (mine > theirs ? 'won' : mine < theirs ? 'lost' : 'draw') : '');
     const opp = outcome === 'won' ? 'lost' : outcome === 'lost' ? 'won' : outcome;
@@ -141,6 +142,7 @@ function cardHtml(r, set, row) {
         `<div class="fcrcBtns">` +
         (r.replay ? fc.ui.btn('Watch replay', { size: 'sm', icon: 'play', attrs: 'data-rc="replay"' }) : '') +
         (cs ? fc.ui.btn('Rematch', { size: 'sm', kind: 'sec', icon: 'swords', disabled: !cs.ok, title: cs.ok ? T('Challenge {name} again', { name: r.opp }) : T(cs.why), attrs: 'data-rc="rematch"' }) : '') +
+        (r.quark && mod('saved-replays') ? (kept => fc.ui.btn(kept ? 'Saved' : 'Save', { size: 'sm', kind: 'ghost', icon: 'star', cls: kept ? 'fcrcKept' : '', title: kept ? 'Remove from saved replays' : 'Save this replay', attrs: 'data-rc="save"' }))(mod('saved-replays').has(r.quark)) : '') +
         (r.replay ? fc.ui.btn('Copy link', { size: 'sm', kind: 'ghost', icon: 'copy', attrs: 'data-rc="copy"' }) : '') +
         `</div></div>`;
 }
@@ -172,7 +174,8 @@ function paintRow(row, now) {
         nt.quitEvidence(d.opp, { onYou: d.replay || d.quark || [d.opp, d.ft, d.my, d.their].join('-') });
     }
     const set = setFor(fc.history.all(), r.data, now);
-    const key = set ? [set.quark, set.myChar, set.oppChar, set.mine, set.theirs].join('|') : '';
+    const kept = mod('saved-replays');
+    const key = (set ? [set.quark, set.myChar, set.oppChar, set.mine, set.theirs].join('|') : '') + (kept && kept.has(r.data.quark) ? '|kept' : '');
     let card = row.querySelector(':scope > .fcrc');
     if (card && r.key === key) { row.classList.add('fcrc-on'); return; }
     // the set is written a moment after this line arrives: look again for half a minute
@@ -213,6 +216,12 @@ function onClick(e) {
     const label = (t) => { b.lastChild.textContent = t; };
     if (what === 'replay') { try { window.open(r.replay, '_blank'); } catch (err) { /* blocked */ } }
     else if (what === 'copy') { label(fc.ui.copy(r.replay) ? T('Copied') : T('Copy failed')); setTimeout(() => label(T('Copy link')), 1500); }
+    else if (what === 'save') {
+        const sr = mod('saved-replays');
+        const on = !!sr && sr.toggle({ replay: r.replay, a: r.me || fc.app.me(), b: r.opp, sa: r.my, sb: r.their, ft: r.ft || null, at: (setFor(fc.history.all(), r, Date.now()) || {}).at || Date.now(), game: chanOf(row) || '' });
+        label(T(on ? 'Saved' : 'Save'));
+        b.classList.toggle('fcrcKept', on);
+    }
     else if (what === 'rematch') {
         const ms = mod('match-screens');
         const set = setFor(fc.history.all(), r, Date.now());
@@ -229,6 +238,7 @@ html .chatContent .messageWrapper.endgame.fcrc-on { padding: 4px 16px 4px 72px !
 .fcrc { --fcrc-bg: #1e1f24; --fcrc-glow: rgba(148,155,164,.35); position: relative; max-width: 560px; overflow: hidden; border-radius: var(--fc-r3);
     background: linear-gradient(90deg, rgba(20,21,25,.96) 0%, rgba(20,21,25,.86) 45%, rgba(20,21,25,.96) 100%), var(--fcrc-art) center 30%/cover, var(--fcrc-bg);
     box-shadow: 0 0 0 1px var(--fc-tint-3), inset 3px 0 0 var(--fcrc-glow), 0 6px 22px -14px var(--fcrc-glow); font-family: var(--fc-font); color: var(--fc-head); }
+.fcrc .fcrcKept .fc-ic { color: #f0b232; }
 .fcrc.won { --fcrc-glow: #23a55a; }
 .fcrc.lost { --fcrc-glow: #f23f43; }
 .fcrc::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 45%; pointer-events: none; background: radial-gradient(120% 90% at 0% 50%, var(--fcrc-glow), transparent 70%); opacity: .16; }
@@ -281,12 +291,12 @@ html.l4 .fcrc { --fcrc-glow: var(--dc-faint, #5c6370); border-radius: 0; clip-pa
 html.l4 .fcrc.won { --fcrc-glow: var(--fc-accent); }
 html.l4 .fcrc.lost { --fcrc-glow: #ff3d5a; }
 html.l4 .fcrc::before { opacity: .1; }
-html.l4 .fcrcPill { border-radius: 0; transform: skewX(-10deg); font: 400 12px/16px var(--l4-display); letter-spacing: .08em; text-transform: none; }
+html.l4 .fcrcPill { border-radius: 0; transform: skewX(-10deg); font: 700 12px/16px var(--fc-font); letter-spacing: .01em; text-transform: none; }
 html.l4 .fcrcPill.ranked { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); }
 html.l4 .fcrcGame { color: var(--dc-muted); }
 html.l4 .fcrcFace { border-radius: 4px; }
 html.l4 .fcrcName { font: 400 19px/22px var(--l4-display); letter-spacing: .02em; }
-html.l4 .fcrcRes { border-radius: 0; transform: skewX(-10deg); padding: 0 7px; font: 400 12px/16px var(--l4-display); letter-spacing: .08em; text-transform: none; }
+html.l4 .fcrcRes { border-radius: 0; transform: skewX(-10deg); padding: 0 7px; font: 700 12px/16px var(--fc-font); letter-spacing: .01em; text-transform: none; }
 html.l4 .fcrcRes.won { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); }
 html.l4 .fcrcRes.lost { background: #ff3d5a; color: #fff; }
 html.l4 .fcrcScore { font: 400 46px/1 var(--l4-display); color: var(--dc-faint, rgba(255,255,255,.4)); }
@@ -315,6 +325,7 @@ function start(f) {
     }
     fc.watch(paint, { selector: '.chatContent .messageWrapper.endgame, .chatContent .fcrc' });
     fc.on('match:end', () => setTimeout(paint, 300));
+    fc.on('saved-replays:changed', () => paint());
     fc.tick(paint, 3000);
     return api;
 }

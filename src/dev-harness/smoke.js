@@ -123,10 +123,23 @@ async function check(br, base, page) {
     await c.send('Runtime.enable');
     await c.send('Log.enable');
     await c.send('Page.enable');
+    // the snapshots hold real chat lines: a test has no business sending those to a translator
+    await c.send('Network.enable');
+    await c.send('Network.setBlockedURLs', { urls: ['*translate.googleapis.com*'] });
     await c.send('Page.navigate', { url: base + page });
-    await sleep(WAIT);
+    // until no more parts have started for WAIT ms (a busy channel needs 10 s and more for all of them)
+    for (let n = -1, still = 0, t = 0; still < WAIT && t < 40000; t += 500) {
+        await sleep(500);
+        const q = await c.send('Runtime.evaluate', { expression: 'window.fightcord ? fightcord.diag().modules.filter(m => m.state === "running").length : 0', returnByValue: true });
+        const now = (q.result && q.result.result && q.result.result.value) || 0;
+        still = now === n ? still + 500 : 0;
+        n = now;
+    }
     const r = await c.send('Runtime.evaluate', { expression: 'JSON.stringify(window.fightcord ? fightcord.diag() : null)', returnByValue: true });
     const d = r.result && r.result.result && r.result.result.value ? JSON.parse(r.result.result.value) : null;
+    // Chromium 80 has no gap between flex items: anything counting on it looks right here and wrong in Fightcade
+    const g = await c.send('Runtime.evaluate', { expression: `JSON.stringify([...new Set([...document.querySelectorAll('body *')].filter(e => { const s = getComputedStyle(e); return /flex/.test(s.display) && (parseFloat(s.columnGap) > 0 || parseFloat(s.rowGap) > 0); }).map(e => e.tagName + '#' + e.id + '.' + String(e.className).slice(0, 50)))].slice(0, 6))`, returnByValue: true });
+    JSON.parse((g.result && g.result.value) || '[]').forEach(x => problems.push('gap on a flex box: ' + x));
     if (!d) problems.push('Fightcord core did not start');
     else {
         d.modules.filter(m => m.state === 'failed').forEach(m => problems.push('module failed: ' + m.id + ' - ' + (m.error || '').split('\n')[0]));
@@ -150,6 +163,9 @@ async function check(br, base, page) {
     pages.push('dev-harness/snapshot.html?s=' + encodeURIComponent(snaps[snaps.length - 1]) + '&login=1&known=1');
     pages.push('dev-harness/styleguide.html');
     if (ONLY) pages = pages.filter(p => p.includes(ONLY));
+    // --part 1/2: every second page, so two runs side by side cover them all
+    const part = (args[args.indexOf('--part') + 1] || '').match(/^(\d+)\/(\d+)$/);
+    if (args.includes('--part') && part) pages = pages.filter((p, i) => i % +part[2] === +part[1] - 1);
     if (LANG) pages = pages.map(p => p.includes('snapshot.html') ? p + '&lang=' + LANG : p);
 
     const srv = await serve();

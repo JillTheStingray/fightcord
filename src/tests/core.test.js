@@ -170,6 +170,60 @@ test('config: defaults, nested merge, async save, migration, backup + restore', 
     assert.ok(!fs.existsSync(path.join(dir, 'x.js')));
 });
 
+/* ---------------------------------------------------------- crash-safe files */
+
+test('saving: a write that dies half way leaves the old file, a broken file is set aside (4.2)', async () => {
+    const dir = tmpDir();
+    T.setDir(dir);
+    const f = path.join(dir, 'match-history.json');
+    // Fightcade died in the middle of a save (an old version's half a file)
+    const half = '{"v":2,"sets":[{"at":1,"opp":"Ken","quark":"q1"},{"at":2,"op';
+    fs.writeFileSync(f, half);
+    assert.deepEqual(T.history.all(), []);
+    T.history.add({ at: 5, opp: 'Ryu', result: 'won', quark: 'q5' });
+    T.history.flush();
+    assert.equal(fs.readFileSync(path.join(dir, 'match-history.bad.json'), 'utf8'), half, 'the damaged one is still there');
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).sets.length, 1);
+
+    // a write that never gets to the end: the file still has the last good save
+    const realRename = fs.rename;
+    fs.rename = () => {};                                    // the process is gone before the swap
+    T.writeKept(f, '{"v":2,"sets":[]}');
+    await sleep(150);
+    fs.rename = realRename;
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).sets[0].quark, 'q5');
+});
+
+test('saving: quick saves end on the newest one; the one at exit beats one still under way', async () => {
+    const dir = tmpDir();
+    T.setDir(dir);
+    const f = path.join(dir, 'a.json');
+    let calls = 0;
+    for (let i = 0; i < 40; i++) T.writeKept(f, JSON.stringify({ i, pad: 'x'.repeat(200000 - i * 4000) }), (e) => { assert.equal(e, null); calls++; });
+    await sleep(500);
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).i, 39);
+    assert.equal(calls, 40, 'everyone hears back');
+    T.writeKept(f, JSON.stringify({ i: 'slow', pad: 'x'.repeat(500000) }));
+    assert.ok(T.writeKeptSync(f, JSON.stringify({ i: 'exit' })));
+    await sleep(300);
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).i, 'exit');
+    assert.deepEqual(fs.readdirSync(dir), ['a.json'], 'no temp files left');
+});
+
+test('saving: a file that can\u2019t be opened is not replaced by an empty one', () => {
+    const dir = tmpDir();
+    T.setDir(dir);
+    const f = path.join(dir, 'demo2-config.json');
+    fs.writeFileSync(f, JSON.stringify({ mine: 1 }));
+    const real = fs.readFileSync;
+    fs.readFileSync = (p, ...a) => { if (p === f) { const e = new Error('busy'); e.code = 'EBUSY'; throw e; } return real(p, ...a); };
+    let st;
+    try { st = T.configFor(T.makeOwner('demo2'))('demo2', { mine: 0 }); } finally { fs.readFileSync = real; }
+    assert.equal(st.data.mine, 0);
+    st.saveNow(true);
+    assert.equal(JSON.parse(fs.readFileSync(f, 'utf8')).mine, 1, 'left alone');
+});
+
 /* ------------------------------------------------------------- history */
 
 test('history: add, merge by quark, update, session, vs, cap', async () => {

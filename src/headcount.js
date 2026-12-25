@@ -212,7 +212,7 @@ function start(f) {
     try { V = require(path.join(__dirname, 'voice.js')); } catch (e) { V = null; }
     fc.settings.section('voice', 'Voice chat', 'mic', 75);
     fc.settings.block({
-        id: 'headcount', section: 'voice', title: 'Fightcord player count', hint: '— how many people have Fightcord', store, order: 6,
+        id: 'headcount', section: 'voice', title: 'Fightcord player count', hint: '— how many people have Fightcord', store, order: 21,
         fields: [
             { key: 'countMe', type: 'switch', label: 'Count me', hint: 'Every few days, an anonymous mark on public relays: a random key and the time, no name. Needs “Show that I use Fightcord”.' },
             { type: 'note', label: 'Fightcord counts the different marks it finds. Someone who uses Fightcord on two linked PCs counts once.' }

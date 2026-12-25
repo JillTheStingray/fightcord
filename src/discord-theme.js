@@ -101,7 +101,7 @@ function hexRgb(hex) {
 function onAccent(rgb) {
     const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
     const lum = 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
-    return lum > 0.4 ? '#' + rgb.map(v => Math.round(v * 0.09).toString(16).padStart(2, '0')).join('') : '#fff';
+    return lum > 0.3 ? '#' + rgb.map(v => Math.round(v * 0.09).toString(16).padStart(2, '0')).join('') : '#fff';
 }
 
 /* ---------------------------------------------------------------- the CSS */
@@ -518,6 +518,7 @@ html.dc-layout .chatInput .emojiBtn, html.dc-layout .chatInput .fontStyleBtn {
     top: 26px; background: transparent; border: 0; color: var(--dc-icon); opacity: .8;
 }
 html.dc-layout .chatInput .fontStyleBtn { right: 28px; }
+html.dc-layout .chatInput .emojiBtn::after, html.dc-layout .chatInput .fontStyleBtn::after { content: ''; position: absolute; top: -8px; bottom: -8px; left: -3px; right: -3px; }
 html.dc-layout .chatInput .emojiBtn { right: 60px; }
 html.dc-layout .chatInput .emojiBtn:hover, html.dc-layout .chatInput .fontStyleBtn:hover { opacity: 1; color: var(--dc-head); }
 /* Fightcade's "New messages · Discard · Go to first" bar (also mentions / challenges): Discord's bar on top of the box */
@@ -968,7 +969,7 @@ html.dc-theme.dc-preset-crt body::after { content: ''; position: fixed; left: 0;
     background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 1px, transparent 1px 3px); }
 html.dc-theme.dc-preset-crt .chatContent .message.chat .line { text-shadow: 0 0 6px rgba(120,255,140,.18); }
 .dcSwatches { display: flex; align-items: center; }
-.dcSwatch { flex: none; width: 20px; height: 20px; margin-left: 6px; border-radius: 50%; cursor: pointer; }
+.dcSwatch { flex: none; width: 24px; height: 24px; margin-left: 8px; border-radius: 50%; cursor: pointer; }
 .dcSwatch.on { box-shadow: 0 0 0 2px var(--fc-s2), 0 0 0 4px var(--fc-head); }
 .dcSwatches .fc-color { margin-left: 10px; height: 28px; width: 40px; }
 .dcColors { display: flex; }
@@ -1553,7 +1554,7 @@ function blockHtml() {
     const sel = (key, label, opts, hint) => `<div class="fc-field"><span class="fc-field-text"><b>${E(T(label))}</b>${hint ? `<small>${E(T(hint))}</small>` : ''}</span>` +
         `<select class="fc-select" data-opt="${key}">${opts.map(([v, l]) => `<option value="${E(v)}"${String(v) === String(config[key]) ? ' selected' : ''}>${E(T(l))}</option>`).join('')}</select></div>`;
     const c = config.custom || {};
-    return `<div class="fc-set-title">${E(T('Discord theme'))} <small>— ${E(T('only you see it'))} · Ctrl+Shift+T</small></div>
+    return `<div class="fc-set-title">${E(T('Discord theme'))} <small>${E(T('only you see it'))} · Ctrl+Shift+T</small></div>
         ${sw('enabled', 'Discord theme')}
         <div class="dcRest"${config.enabled ? '' : ' hidden'}>
         <div class="fc-field dcLooksHead"><span class="fc-field-text"><b>${E(T('Looks'))}</b><small>${E(T('A whole look in one click'))}</small></span>
@@ -1567,7 +1568,7 @@ function blockHtml() {
         ${sw('gameIcons', 'Game artwork icons', 'In the left rail')}
         ${sw('chatArt', 'Artwork behind chat', 'Fightcade’s game picture, faded')}
         ${sw('cleanNames', 'Cleaner name line', 'Hide the 🔍 scout badge next to names')}
-        <div class="fc-set-title" style="margin-top:16px">${E(T('Theme editor'))} <small>— ${E(T('pick colours to make your own (switches to Custom)'))}</small></div>
+        <div class="fc-set-title" style="margin-top:16px">${E(T('Theme editor'))} <small>${E(T('pick colours to make your own (switches to Custom)'))}</small></div>
         <div class="fc-field"><span class="fc-field-text"><b>${E(T('Colours'))}</b></span><span class="dcColors">${[['bg', N_('Background')], ['panel', N_('Panels')], ['dark', N_('Darkest')], ['text', N_('Text')]].map(([k, l]) =>
             `<label><input type="color" class="fc-input fc-color" data-c="${k}" value="${E(c[k] || '#000000')}"><span>${E(T(l))}</span></label>`).join('')}</span></div>
         ${sel('font', 'Font', Object.keys(FONTS).map(k => [k, FONTS[k]]))}

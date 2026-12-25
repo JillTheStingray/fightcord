@@ -59,8 +59,12 @@ function activeChannelName() {
     return name || lastChannelName;
 }
 
-const gameName = () => activeChannelName().replace(/\s*\([^)]*\)\s*$/, '');
-const gameRom = () => { const c = fc.app.channel(activeChannelName()); return (c && c.gameid) || ''; };
+// Where a set is played: its OWN channel, not the one you're looking at (you can browse other games while
+// you play). Only without one (previews, a match nobody told us the channel of) the one on screen.
+function placeOf(channel, rom) {
+    const id = channel || activeChannelName(), c = fc.app.channel(id);
+    return { channel: (c && c.id) || id, name: String((c && c.name) || id).replace(/\s*\([^)]*\)\s*$/, ''), rom: rom || (c && c.gameid) || '' };
+}
 
 // Characters for the VS screen: the emulator's own files once it shows them, else what the
 // opponent played against you last time (character select usually comes after the VS screen)
@@ -73,16 +77,15 @@ function vsCharacters(me, opp) {
     return { me: '', opp: last ? last.oppChar : '', live: false };
 }
 
-function card(name) {
-    const u = fc.app.users()[name] || {};
+function card(name, channel) {
+    const u = fc.app.users()[name] || {}, rank = (u.channelRank || {})[channel] || 0;
     return {
         name,
         avatar: fc.data.avatarUrl(name, u.gravatar, 256),
         cc: ((u.country && u.country.iso_code) || '').toLowerCase(),
         country: (u.country && u.country.full_name) || '',
-        rank: fc.data.rankLetter((u.channelRank || {})[activeChannelName()] || 0),
-        color: fc.data.rankLetter((u.channelRank || {})[activeChannelName()] || 0)
-            ? fc.data.rankColor((u.channelRank || {})[activeChannelName()]) : fc.data.hashColor(name)
+        rank: fc.data.rankLetter(rank),
+        color: fc.data.rankLetter(rank) ? fc.data.rankColor(rank) : fc.data.hashColor(name)
     };
 }
 
@@ -213,8 +216,8 @@ function tapeOf(o, data) {
 }
 
 // what the tape is made of, from what's on hand (the ranks shown on the badges)
-function faceoff(meName, oppName, rom) {
-    const me = card(meName), opp = card(oppName);
+function faceoff(meName, oppName, place) {
+    const rom = place.rom, me = card(meName, place.channel), opp = card(oppName, place.channel);
     const board = rom ? fc.api.cachedBoard(rom) : null;
     const myRank = fc.data.rankNum(me.rank), oppRank = fc.data.rankNum(opp.rank);
     return {
@@ -302,11 +305,11 @@ function bannerHtml(m) {
 // their character's name, huge and faint behind each side (not when your own art stands there)
 const ghostHtml = (ch, side, art) => (ch && !art ? `<div class="ghost ${side}"><span>${E(ch)}</span></div>` : '');
 
-function showVs(meName, oppName) {
+function showVs(meName, oppName, channel) {
     if (!cfg.enabled || !cfg.vs) return;
     vsShown++;
-    const me = card(meName), opp = card(oppName);
-    const rom = gameRom();
+    const place = placeOf(channel), rom = place.rom;
+    const me = card(meName, place.channel), opp = card(oppName, place.channel);
     const ch = vsCharacters(meName, oppName);
     const t = recordOf(sessionSets());
     // most-used characters: yours in this game, theirs against you
@@ -316,7 +319,7 @@ function showVs(meName, oppName) {
     const myChar = ch.me || (myPicks[0] ? myPicks[0][0] : '');
     const oppChar = ch.opp || (oppPicks[0] ? oppPicks[0][0] : '');
     const u = fc.app.users()[oppName] || {};
-    const face = faceoff(meName, oppName, rom);
+    const face = faceoff(meName, oppName, place);
     const tips = tipsHtml(rom, myChar, oppChar, 3);
     const oaMod = fc.modules.get('own-art'), vsBg = oaMod && oaMod.vsBackground ? oaMod.vsBackground(rom) : '';
     const h = hintFor(oppName);
@@ -339,7 +342,7 @@ function showVs(meName, oppName) {
         <div class="sparks">${sparks}</div><div class="vsword">VS</div><div class="ring"></div>
         <div class="tape" style="${cc}">${tapeHtml(tapeOf(Object.assign({}, face, mode.mode ? { ft: mode.ft || face.ft } : {})), me, opp)}</div>
         ${tips}
-        <div class="game"><div class="gw">${E(gameName())}${t.w || t.l || t.d ? `<small>${E(T('Tonight {record}', { record: fc.fmt.wl(t) }))}</small>` : ''}</div></div>
+        <div class="game"><div class="gw">${E(place.name)}${t.w || t.l || t.d ? `<small>${E(T('Tonight {record}', { record: fc.fmt.wl(t) }))}</small>` : ''}</div></div>
         <div class="fightw"><span class="rdy">${E(T('READY'))}</span><span class="fgt">${E(T('FIGHT!'))}</span><i class="fflash"></i></div>`, ms);
     const o = document.getElementById('fcmsOverlay');
     if (o) o.dataset.opp = oppName;
@@ -350,7 +353,7 @@ function showVs(meName, oppName) {
     // those replace the estimates (an estimate of its own could disagree with the badges shown)
     const scout = fc.modules.get('scout');
     if (scout && scout.scoutData) {
-        scout.scoutData(oppName).then(d => {
+        scout.scoutData(oppName, place.channel).then(d => {
             const ov = document.getElementById('fcmsOverlay');
             if (!d || d.error || !ov || ov.dataset.opp !== oppName || ov.classList.contains('out')) return;
             // the scout just tagged them (their recent sets): the badge, late
@@ -422,7 +425,7 @@ function eloPanel(ex) {
         const a = up ? 0 : p0 ? p0.frac : 0, b = p1 ? p1.frac : 0;
         const next = p1 && p1.next ? T('{pct}% to {rank}', { pct: Math.round(b * 100), rank: fc.data.rankLetter(p1.next) }) : T('Top rank');
         return { up, from: e.start, to: e.end, html: `<div class="elo${up ? ' rankup' : ''}${down ? ' rankdown' : ''}" style="--a:${a.toFixed(3)};--b:${b.toFixed(3)};--c:${fc.data.rankColor(r1)}">` +
-            `${fc.ui.tag(r1)}<div class="nums"><b class="n">${e.start.toLocaleString('en-US')}</b>` +
+            `${fc.ui.tag(r1)}<div class="nums"><b class="n">${fc.fmt.num(e.start)}</b>` +
             `${d ? `<span class="d ${d > 0 ? 'up' : 'dn'}">${d > 0 ? '+' : '−'}${Math.abs(d)}</span>` : ''}<small>ELO</small></div>` +
             `<div class="bar"><i></i></div><span class="nx">${E(next)}</span></div>` };
     }
@@ -441,14 +444,14 @@ function eloPanel(ex) {
 // elements, so nothing else in Fightcord wakes up for it
 function countUp(el, from, to, ms) {
     if (!el || from == null || to == null || from === to) return;
-    if (document.documentElement.classList.contains('fc-still')) { el.firstChild.nodeValue = to.toLocaleString('en-US'); return; }
+    if (document.documentElement.classList.contains('fc-still')) { el.firstChild.nodeValue = fc.fmt.num(to); return; }
     const t0 = performance.now() + 900;            // after the title lands
-    el.firstChild.nodeValue = from.toLocaleString('en-US');
+    el.firstChild.nodeValue = fc.fmt.num(from);
     const step = (t) => {
         if (!el.isConnected) return;
         const k = Math.max(0, Math.min(1, (t - t0) / ms));
         const v = Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3)));
-        el.firstChild.nodeValue = v.toLocaleString('en-US');
+        el.firstChild.nodeValue = fc.fmt.num(v);
         if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
@@ -478,7 +481,7 @@ function revealScore(o, games, mine, theirs) {
     setTimeout(land, GAMES_AT + games.length * GAME_STEP + 160);
 }
 
-// extras: { streak, hot, lines: ["You're 4–2 vs X", "Tonight 7–3"], rematch, myChar, oppChar, games, elo: { start, end }, rank, oppRank, ft, rom }
+// extras: { streak, hot, lines: ["You're 4–2 vs X", "Tonight 7–3"], rematch, myChar, oppChar, games, elo: { start, end }, rank, oppRank, ft, rom, channel }
 function showResult(kind, mine, theirs, oppName, game, extras) {
     if (!cfg.enabled || !cfg.result) return;
     const title = E(T({ won: 'YOU WON!', lost: 'YOU LOST!', draw: 'DRAW' }[kind]));
@@ -492,8 +495,8 @@ function showResult(kind, mine, theirs, oppName, game, extras) {
                 `--y:${(Math.sin(a) * d).toFixed(1)}vmax;--r:${Math.round(Math.random() * 720)}deg;animation-delay:${(0.15 + Math.random() * 0.2).toFixed(2)}s"></span>`;
         }
     }
-    const rom = gameRom();
-    const me = card(fc.app.me() || T('You')), opp = oppName ? card(oppName) : null;
+    const place = placeOf(ex.channel, ex.rom), rom = place.rom;
+    const me = card(fc.app.me() || T('You'), place.channel), opp = oppName ? card(oppName, place.channel) : null;
     const known = mine != null && theirs != null;
     // the games one by one only when there's one for every point of the score
     const games = known && Array.isArray(ex.games) && ex.games.length && ex.games.length === mine + theirs ? ex.games : [];
@@ -832,9 +835,29 @@ function siteOrEmu(s, e) {
 }
 
 // Fightcade's own end-of-match row, when it states the result (.wrapUpWrapper.won/.lost/.same).
-// Only rows that weren't there when the match started count -- tracked by element, not by
-// position, so clearing the chat mid-match doesn't hide the new one.
+// Only messages that weren't there when the match started count -- tracked by the message itself, not by its
+// row: past 400 messages Fightcade shifts them all into other rows, and an old result would look new.
 const endgameRows = () => [...document.querySelectorAll('.chatContent .messageWrapper.endgame')];
+function endgameOf(row) {
+    const box = row.querySelector('.endgameMessageWrapper'), vm = box && box.__vue__;
+    return (vm && vm.data && vm.data.endgame) || null;
+}
+const endgameKeys = () => new Set(endgameRows().map(r => endgameOf(r) || r));
+
+// is this result message about match m? channel: the one whose chat it's in. (Every channel you're in is on the page,
+// with the results of your earlier sets there.)
+function isOurs(e, channel, m) {
+    if (m.channel && channel && channel !== m.channel) return false;
+    if (!e) return true;
+    const them = String((e.opponent && e.opponent.name) || '').toLowerCase();
+    if (them && m.opp && them !== String(m.opp).toLowerCase()) return false;
+    const q = String(e.replayUrl || '').match(/\/(\d+-\d+)(?:[/?#].*)?$/);
+    return !(q && m.quark && q[1] !== String(m.quark));
+}
+const freshRows = (m) => endgameRows().filter(r => {
+    const e = endgameOf(r), c = fc.app.channelOf(r);
+    return !m.endgameBefore.has(e || r) && isOurs(e, c ? c.id : '', m);
+});
 
 // 3.7: the set's score from that row's own data (Fightcade sends it whether or not it shows ELO,
 // and even if you closed the emulator the moment the set ended): { mine, theirs } or null
@@ -847,20 +870,18 @@ function scoreOf(e, opp) {
     if (typeof mine !== 'number' || typeof theirs !== 'number' || !(mine + theirs > 0)) return null;
     return { mine, theirs };
 }
-function endgameScore(before, opp) {
-    const fresh = endgameRows().filter(r => !before.has(r));
+function endgameScore(m) {
+    const fresh = freshRows(m);
     for (let i = fresh.length - 1; i >= 0; i--) {
-        const box = fresh[i].querySelector('.endgameMessageWrapper');
-        const vm = box && box.__vue__;
-        const s = vm && vm.data ? scoreOf(vm.data.endgame, opp) : null;
+        const s = scoreOf(endgameOf(fresh[i]), m.opp);
         if (s) return s;
     }
     return null;
 }
 
 // (the won/lost line is about ELO points; a fallback when the row has no score)
-function endgameVerdict(before) {
-    const fresh = endgameRows().filter(r => !before.has(r));
+function endgameVerdict(m) {
+    const fresh = freshRows(m);
     for (let i = fresh.length - 1; i >= 0; i--) {
         const w = fresh[i].querySelector('.wrapUpWrapper.won, .wrapUpWrapper.lost, .wrapUpWrapper.same');
         if (w) return w.classList.contains('won') ? 'won' : w.classList.contains('lost') ? 'lost' : 'draw';
@@ -908,13 +929,13 @@ async function resolveResult(m) {
             games: games.length ? games : undefined });
         fc.emit('match:end', { quark: m.quark, opp: m.opp, result: v || null, mine, theirs });
         if (v) whenFocused(() => showResult(v, mine, theirs, m.opp, m.game,
-            Object.assign(extrasFor(v, m.opp, before, elo) || {}, { rematch: { opp: m.opp, channel: m.channel, ft }, myChar, oppChar, games, rank: m.myRank, oppRank: m.oppRank, ft, rom: m.rom })), 60000);
+            Object.assign(extrasFor(v, m.opp, before, elo) || {}, { rematch: { opp: m.opp, channel: m.channel, ft }, myChar, oppChar, games, rank: m.myRank, oppRank: m.oppRank, ft, rom: m.rom, channel: m.channel })), 60000);
     };
     // 1. Fightcade's own end-of-match message (up to ~8 s): its score, else its won/lost line
     for (let i = 0; i < 16; i++) {
-        const s = endgameScore(m.endgameBefore, m.opp);
+        const s = endgameScore(m);
         if (s) return finish(verdict(s.mine, s.theirs), s.mine, s.theirs);
-        const v = endgameVerdict(m.endgameBefore);
+        const v = endgameVerdict(m);
         if (v && v !== 'seen') return finish(v, null, null);
         if (v === 'seen') break;
         await sleep(500);
@@ -947,7 +968,7 @@ async function lateResult(m) {
     for (const wait of [10000, 20000, 30000, 60000, 90000, 90000]) {
         await sleep(wait);
         if (!cfg) return;
-        const s = endgameScore(m.endgameBefore, m.opp);
+        const s = endgameScore(m);
         if (s && fill(s.mine, s.theirs)) return;
         const q = await quarkResult(m.quark, me, m.opp);
         if (q && q.mine != null && q.theirs != null && (q.mine || q.theirs) && fill(q.mine, q.theirs)) return;
@@ -984,15 +1005,15 @@ function findOpponent(all, me, quark) {
 // can take well over 30 s to start -- so the same opponent stays blocked until that match
 // has ENDED (then a rematch gets its own VS), or for 3 minutes if it never starts.
 const VS_HOLD_MS = 3 * 60000;
-function vsOnce(opp) {
+function vsOnce(opp, channel) {
     const key = opp.toLowerCase();
     const t = Date.now();
     if (current && current.opp && current.opp.toLowerCase() !== key) return;     // mid-match: not now
     if (lastVs.opp === key && !lastVs.released &&
         (t - lastVs.at < VS_HOLD_MS || (current && current.opp.toLowerCase() === key))) return;
     lastVs = { opp: key, at: t, released: false };
-    fc.emit('match:accepted', { opp, channel: activeChannelName() });
-    showVs(fc.app.me(), opp);
+    fc.emit('match:accepted', { opp, channel: placeOf(channel).channel });
+    showVs(fc.app.me(), opp, channel);
     noteChatOff(opp);
 }
 
@@ -1016,16 +1037,17 @@ function poll() {
     if (quark && (!current || current.quark !== quark)) {
         const opp = findOpponent(all, me, quark);
         const pl = all[me].playing;
-        current = { quark, opp, game: gameName(), channel: pl.channelId || '', rom: pl.gameId || '',
-            endgameBefore: new Set(endgameRows()), at: Date.now() };
+        const place = placeOf(pl.channelId, pl.gameId);
+        current = { quark, opp, game: place.name, channel: pl.channelId || '', rom: place.rom,
+            endgameBefore: endgameKeys(), at: Date.now() };
         Object.assign(current, setFacts(opp, current.channel, current.rom));
-        if (opp) vsOnce(opp);
+        if (opp) vsOnce(opp, current.channel);
         fc.emit('match:start', { quark, opp, rom: current.rom, channel: current.channel });
         fc.log('match started', quark, 'vs', opp || '?');
     } else if (quark && current && !current.opp && Date.now() - current.at < 15000) {
         // the opponent's own "playing" can land a poll or two after ours
         const opp = findOpponent(all, me, quark);
-        if (opp) { current.opp = opp; Object.assign(current, setFacts(opp, current.channel, current.rom)); vsOnce(opp); fc.log('opponent', opp); }
+        if (opp) { current.opp = opp; Object.assign(current, setFacts(opp, current.channel, current.rom)); vsOnce(opp, current.channel); fc.log('opponent', opp); }
     } else if (!quark && current) {
         const m = current;
         current = null;
@@ -1057,7 +1079,7 @@ function scanAccepted() {
         const rows = wrap && wrap.parentNode ? [...wrap.parentNode.querySelectorAll(':scope > .messageWrapper')] : [];
         if (rows.indexOf(wrap) < rows.length - 3) return;       // not at the bottom: old row re-drawn
         const m = el.textContent.trim().match(/^(.+?)\s+accepts the challenge/i);
-        if (m && !fc.app.isMe(m[1])) vsOnce(m[1]);
+        if (m && !fc.app.isMe(m[1])) vsOnce(m[1], (fc.app.channelOf(el) || {}).id);
     });
     acceptedReady = true;
 }
@@ -1070,7 +1092,8 @@ function onAcceptClick(e) {
     const name = wrap && ((wrap.querySelector('.userInfo .name') || {}).textContent ||
         ((wrap.querySelector('.title strong') || {}).textContent) ||
         (((wrap.querySelector('.title') || {}).textContent || '').match(/with\s+(.+?)!?\s*$/i) || [])[1]);
-    if (name && name.trim()) setTimeout(() => vsOnce(name.trim()), 50);
+    const channel = (fc.app.channelOf(btn) || {}).id;
+    if (name && name.trim()) setTimeout(() => vsOnce(name.trim(), channel), 50);
 }
 
 /* --------------------------------------------------------------------- style */
@@ -1464,9 +1487,9 @@ function start(f) {
     //   you accept: Fightcade's root.acceptChallenge (its own button AND Fightcord's challenge card)
     //   they accept yours: Fightcade's onChallengeAccept callback, before the chat row is drawn
     const nameOf = (u) => String((u && (u.name || u.id)) || u || '').trim();
-    const accepted = (who) => { const n = nameOf(who); if (n && !fc.app.isMe(n) && !fc.app.inMatch(fc.app.me())) vsOnce(n); };
-    fc.hooks.method(() => fc.app.root(), 'acceptChallenge', { before(channel, user) { accepted(user); } });
-    ['connectionCallbacks', 'genericCallbacks'].forEach(k => fc.hooks.method(() => { const r = fc.app.root(); return r && r[k]; }, 'onChallengeAccept', { before(user) { accepted(user); } }));
+    const accepted = (who, channel) => { const n = nameOf(who); if (n && !fc.app.isMe(n) && !fc.app.inMatch(fc.app.me())) vsOnce(n, channel); };
+    fc.hooks.method(() => fc.app.root(), 'acceptChallenge', { before(channel, user) { accepted(user, channel); } });
+    ['connectionCallbacks', 'genericCallbacks'].forEach(k => fc.hooks.method(() => { const r = fc.app.root(); return r && r[k]; }, 'onChallengeAccept', { before(user, channel) { accepted(user, channel); } }));
     fc.watch(() => { scanAccepted(); refreshSessionPill(); });
     fc.tick(poll, 500, { whileHidden: true });
     // 3.14.3: the emulator's match files (who's P1, characters, scores) are an FBNeo setting that's off
@@ -1488,10 +1511,10 @@ function start(f) {
 
     fc.cmd('vs', 'Match screens: previews and help', (arg) => {
         const a = String(arg || '').toLowerCase();
-        const opp = standIn(), game = gameName();
+        const opp = standIn(), here = placeOf(), game = here.name;
         // made-up games for the previews (W / L in order), and your rank in this channel
         const games = (wl) => wl.split('').map(c => ({ w: c === 'W' ? 1 : 0, m: '', t: '' }));
-        const rank = fc.data.rankNum(card(fc.app.me() || '').rank) || 4;
+        const rank = fc.data.rankNum(card(fc.app.me() || '', here.channel).rank) || 4;
         if (a === 'test') showVs(fc.app.me() || T('You'), opp);
         else if (a === 'win') showResult('won', 3, 1, opp, game, { streak: T('{n} WIN STREAK', { n: 3 }), hot: true, games: games('WLWW'), elo: { start: 1582, end: 1601 }, rank,
             lines: [T("You're {record} vs {name}", { record: '4–2', name: opp }), T('Tonight {record}', { record: '7–3' })] });
@@ -1535,7 +1558,7 @@ const api = {
     updateSet: (quark, patch) => H().update(quark, patch),
     _history: { recordSet: (s) => recordSet(s), sessionStart: (t) => sessionStart(t), sessionSets: (t) => sessionSets(t), recordOf, streakOf,
         recordVs: (o) => recordVs(o), extrasFor: (k, o, b, e) => extrasFor(k, o, b, e), load: () => ({ sets: H().all() }) },
-    _showVs: (a, b) => showVs(a, b),
+    _showVs: (a, b, c) => showVs(a, b, c),
     _showResult: (...a) => showResult(...a),
     picksOf, tapeOf, modeOf, calloutsOf,
     // matchmaking (and others) say how a set came about, for the VS banner
@@ -1547,10 +1570,10 @@ const api = {
     openSession: (anchor) => toggleSessionCard(anchor),
     _quarkResult: (...a) => quarkResult(...a),
     _poll: () => poll(),
-    _vsOnce: (n) => vsOnce(n),
+    _vsOnce: (n, c) => vsOnce(n, c),
     _vsShown: () => vsShown,
     get _config() { return cfg; }
 };
 
-module.exports = { id: 'match-screens', name: 'Match screens & session tracker', start, nightStats, scoreOf, siteOrEmu, verdict };
+module.exports = { id: 'match-screens', name: 'Match screens & session tracker', start, nightStats, scoreOf, isOurs, siteOrEmu, verdict };
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));

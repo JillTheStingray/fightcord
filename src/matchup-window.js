@@ -37,13 +37,13 @@ header select, header button, .opts label, main a, textarea, .row button { -webk
 .vs { color: var(--fc-muted, #949ba4); font-weight: 700; margin-right: 6px; }
 select { min-width: 0; max-width: 170px; height: 28px; padding: 0 6px; border: 0; border-radius: var(--fc-r2, 6px); background: var(--fc-s2, #313338);
     color: var(--fc-head, #f2f3f5); font: 700 14px var(--fc-font, 'Segoe UI', sans-serif); outline: none; cursor: pointer; }
-select:focus-visible { box-shadow: 0 0 0 2px var(--fc-accent, #f0b232); }
+select:focus { box-shadow: 0 0 0 2px var(--fc-accent, #f0b232); }
 #rec { flex: 1; min-width: 0; margin-left: 8px; color: var(--fc-muted, #949ba4); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 header button { display: grid; place-items: center; width: 30px; height: 30px; margin-left: 2px; border: 0; border-radius: var(--fc-r2, 6px); background: none;
     color: var(--fc-muted, #949ba4); cursor: pointer; }
 header button:hover { background: var(--fc-tint-2, rgba(255,255,255,.06)); color: var(--fc-head, #f2f3f5); }
 header button.on { color: var(--fc-accent, #f0b232); }
-header button:focus-visible { outline: 2px solid var(--fc-accent, #f0b232); outline-offset: -2px; }
+header button:focus { outline: 2px solid var(--fc-accent, #f0b232); outline-offset: -2px; }
 .opts { display: flex; align-items: center; padding: 6px 12px; color: var(--fc-muted, #949ba4); font-size: 12px; border-bottom: 1px solid var(--fc-tint-2, rgba(255,255,255,.06)); flex: none; }
 .opts label { display: flex; align-items: center; cursor: pointer; }
 .opts input { margin: 0 6px 0 0; accent-color: var(--fc-accent, #f0b232); }

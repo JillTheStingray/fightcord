@@ -301,11 +301,13 @@ function readChatMuted() {
 // Once per opponent for 6 hours, and never over something you're typing.
 const TOLD_MS = 6 * 3600000;
 const told = new Map();
-async function tellChatOff(opp) {
+async function tellChatOff(opp, channel) {
     if (!opp || cfg.chatOffLine !== true || !(await readChatMuted())) return;
     if (await check(opp, 3000)) return;  // they have Fightcord: their VS screen says it
     const key = String(opp).toLowerCase(), now = Date.now();
     if (now - (told.get(key) || 0) < TOLD_MS) return;
+    // the line goes in the chat on screen: only when that's the channel you two are playing in
+    if (channel && fc.app.activeChannelId() !== channel) return;
     const input = fc.app.chatInput();
     if (!input || input.value) return;
     told.set(key, now);
@@ -743,9 +745,9 @@ function start(f) {
     fc.settings.section('voice', 'Voice chat', 'mic', 75);       // shared with voice.js
     readChatMuted();
     fc.tick(readChatMuted, 30000, { whileHidden: true });
-    fc.on('match:accepted', (ev) => { tellChatOff(ev && ev.opp).catch(() => {}); });
+    fc.on('match:accepted', (ev) => { tellChatOff(ev && ev.opp, ev && ev.channel).catch(() => {}); });
     fc.settings.block({
-        id: 'presence', section: 'voice', title: 'Fightcord players', hint: '— see who else has Fightcord', store, order: 5,
+        id: 'presence', section: 'voice', title: 'Fightcord players', hint: '— see who else has Fightcord', store, order: 20,
         fields: [
             { key: 'visible', type: 'switch', label: 'Show that I use Fightcord',
                 hint: 'Others with Fightcord see an F next to your name. Voice chat needs this on.',

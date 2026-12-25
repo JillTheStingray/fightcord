@@ -273,7 +273,8 @@ html.l3-panel #l3Panel { position: fixed; bottom: 8px; left: 8px; height: 52px; 
 html.l3-panel.l3-covered #l3Panel { opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity var(--fc-fast) ease, transform var(--fc-med) var(--fc-ease); }
 html.l3-panel #l3Panel { transition: opacity var(--fc-fast) ease, transform var(--fc-med) var(--fc-ease); }
 /* docked at the foot of a page's left column: that column keeps room for it */
-html.l3-panel.l3-docked .fc-page [data-l3-dock] { padding-bottom: 68px; box-sizing: border-box; }
+/* (a border, not padding: what scrolls ends above the panel instead of showing around it) */
+html.l3-panel.l3-docked .fc-page [data-l3-dock] { border-bottom: 68px solid transparent; box-sizing: border-box; }
 #l3Panel .l3Me { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; height: 40px; padding: 0 6px 0 4px; margin-right: 4px; border-radius: var(--fc-r2); cursor: pointer;
     transition: background-color var(--fc-fast) ease; }
 #l3Panel .l3Me:hover { background: var(--fc-tint-2); }

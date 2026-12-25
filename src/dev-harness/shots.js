@@ -3,7 +3,7 @@
  * README screenshots from the harness in demo mode (demo.js: made-up names, chat, avatars and
  * history in place of the real ones from your snapshots).
  *
- *   node dev-harness/shots.js [--out <dir>] [--only <scene>]
+ *   node dev-harness/shots.js [--out <dir>] [--only <scene>] [--lang pt|es] [--site]
  *
  * A screenshot is only written when window.__demoLeaks() finds none of the snapshot's real
  * names or avatar hashes left on the page. Look at every picture before publishing anyway.
@@ -21,6 +21,9 @@ const opt = (name, def) => { const i = args.indexOf('--' + name); return i >= 0 
 const OUT = path.resolve(opt('out', path.join(ROOT, '..', 'fightcord', 'repo', 'docs', 'screenshots')));
 const ONLY = opt('only', '');
 const LANG = opt('lang', '');          // --lang pt / es
+// --site: pictures for the website. No game art anywhere (character faces become their initials, GIFs become
+// made-up cards), every made-up lobby member gets their own avatar, and double resolution
+const SITE = args.includes('--site');
 const W = 1440, H = 900;
 
 const CHANNEL = '2026-09-27T19-44-38-street-fighter-iii-3rd-strike-fight-for-';
@@ -65,6 +68,16 @@ const SCENES = [
     { name: 'l4-switcher-empty', snap: CHANNEL, wait: 6000, run: `fightcord.modules.get('switcher').open(); await sleep(600);` },
     { name: 'l4-keys', snap: CHANNEL, wait: 6000, run: `fightcord.modules.get('switcher').sheet(); await sleep(600);` },
     { name: 'l4-settings', snap: CHANNEL, run: `const st = fightcord.config('chat-extras', {}); fightcord.modules.get('fightcord').open('appearance'); await sleep(1000);` },
+    // 4.3: the challenge filters' country picker (block a few / only one region / my region)
+    ...['block', 'only', 'region'].map(k => ({ name: 'filters-country-' + k, snap: CHANNEL, run: `
+        for (let i = 0; i < 100 && !fightcord.modules.get('fightcord'); i++) await sleep(100);
+        const C = fightcord.modules.get('challenge-filters')._config.rules.country; C.pick = 'block'; C.mode = 'off'; C.block = C.allow = '';
+        const flag = fightcord.ui.flag; fightcord.ui.flag = (cc, t) => flag(cc, t).replace(/src="[^"]*"/, 'src="data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="20" height="14"><path fill="hsl(' + (cc.charCodeAt(0) * 47 + cc.charCodeAt(1) * 83) % 360 + ',60%,50%)" d="M0 0h20v7H0z"/><path fill="#ddd" d="M0 7h20v7H0z"/></svg>') + '"');      // stand-ins: Fightcade's site serves its flags to its own page only
+        fightcord.modules.get('fightcord').open('challenges'); await sleep(900);
+        const b = document.querySelector('.fcfPick'); b.scrollIntoView({ block: 'center' }); b.click(); await sleep(500);
+        const act = (a) => document.querySelector('.fcfCty [data-act="' + a + '"]').click();
+        ${k === 'block' ? "['br', 'fr', 'us'].forEach(c => act('cc-' + c));" : k === 'only' ? "act('pick-only'); act('all-Europe');" : "act('pick-region');"}
+        await sleep(700); ${k === 'only' ? "document.querySelector('.fcfCty .cl').scrollTop = 200; await sleep(1500);" : ''}` })),
     { name: 'l4-settings-search', snap: CHANNEL, run: `const f = fightcord.modules.get('fightcord'); f.open('home'); await sleep(500); const i = document.querySelector('#fcordModal .fcordSearch input'); i.value = 'layout'; i.dispatchEvent(new Event('input')); await sleep(300); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })); await sleep(300);` },
     { name: 'l4-gamecard', snap: CHANNEL, wait: 6000, run: `document.querySelectorAll('.usersListWrapper').forEach(w => { w.scrollTop = 0; }); await sleep(400);` },
     { name: 'l4-card', snap: CHANNEL, run: `
@@ -100,7 +113,13 @@ const SCENES = [
         await sleep(1500);
         document.querySelector('.welcomeWrapper > .contentWrapper').scrollTop = 0;
         await sleep(400);` },
+    { name: 'library', snap: BROWSE, view: 'home', q: 'art=fake', wait: 9000, run: `
+        // 4.3: the game library, with made-up pictures (no game art)
+        document.querySelectorAll('.fc-toast').forEach(t => t.remove());
+        fightcord.modules.get('discover-library')._toShelf('fc0', 1);
+        await sleep(900);` },
     { name: 'discover-foryou', snap: BROWSE, view: 'home', wait: 9000, run: `
+        fightcord.modules.get('discover')._lib.config().look = 'cards';
         const F = fightcord, us = Object.keys(F.app.users()), fr = F.modules.get('friends');
         const free = us.filter(n => !F.app.playing(n) && !F.app.users()[n].away && !F.app.isMe(n));
         [us.find(n => F.app.playing(n)), free[3], free[7]].forEach(n => n && fr.add(n));
@@ -345,6 +364,41 @@ const SCENES = [
     { name: 'lobby', snap: CHANNEL, run: `fightcord.modules.get('lobbies')._demo({ v3: true, voice: true, more: [{ id: 'demo1', name: 'Parry Club', seeds: ['0'], epoch: 0, lastRead: 0 }] }); await sleep(1500);
         const ln = [...document.querySelectorAll('.fclbLog .ln[data-mid]')].slice(-2)[0];
         ln.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })); await sleep(300);` },
+    // the website's hero: one made-up FT3 from the challenge to the result, the same two players in all four pictures.
+    // __marks: where the buttons are (percent of the picture), written to <scene>.json for the site's own buttons
+    ...[['set-challenge', `fightcord.modules.get('challenge-card').show({ name: opp, channel: ch.id, id: 'demo1', ranked: 3, demo: true }); await sleep(1800);
+            document.querySelectorAll('.ccWarn, .ccWarns').forEach(e => e.remove()); await sleep(200);
+            mark('accept', '[data-cc="accept"]'); mark('decline', '[data-cc="decline"]'); mark('card', '.ccBtns');`],
+        ['set-vs', `fightcord.modules.get('match-screens')._showVs(me, opp); await sleep(2600);`],
+        ['set-win', `fightcord.modules.get('match-screens')._showResult('won', 3, 1, opp, 'Street Fighter III 3rd Strike', {
+            myChar: 'Akuma', oppChar: 'Ken', elo: { start: 1488, end: 1503 },
+            games: [G(0, 'Akuma', 'Ken'), G(1, 'Akuma', 'Ken'), G(1, 'Akuma', 'Ken'), G(1, 'Akuma', 'Ken')], ft: 3, rank: 4, oppRank: 4,
+            lines: [fightcord.t('Tonight') + ' 5–2'], rematch: { opp, ft: 3 } }); await sleep(3400);`],
+        ['set-after', `fightcord.history.add({ opp, quark: '1793300094615-4244', at: Date.now() - 5000, rom: 'sfiii3nr1', channel: ch.id, myChar: 'Akuma', oppChar: 'Ken', mine: 3, theirs: 1, ft: 3, result: 'won', ranked: true, eloStart: 1488, eloEnd: 1503 }); __sim.elo(null, 1503, false); await sleep(1500);
+            mark('rematch', '[data-act="l4-rematch"]');`]
+    ].map(([name, go]) => ({ name, snap: CHANNEL, wait: 7000, run: `
+        const me = fightcord.app.me(), users = fightcord.app.users(), G = (w, m, t) => ({ w, m, t });
+        const opp = Object.keys(users).filter(n => !fightcord.app.isMe(n) && !fightcord.app.playing(n))[5];
+        const ch = { id: fightcord.app.activeChannelId(), name: fightcord.app.activeChannel().name };
+        [me, opp].forEach(n => { users[n].channelRank = Object.assign({}, users[n].channelRank, { [ch.name]: 4 }); }); Object.assign(users[opp], { ping: 38, wlan: false, proxy: false });
+        __sim.elo(null, 1488, false); __sim.elo(opp, 1512, false);
+        window.__marks = {}; { const nt = fightcord.modules.get('notes'); if (nt) nt.isRagequitter = () => false; }
+        const mark = (k, sel) => { const e = document.querySelector(sel); if (!e) return; const r = e.getBoundingClientRect(); window.__marks[k] = [r.left / innerWidth, r.top / innerHeight, r.width / innerWidth, r.height / innerHeight].map(v => +(v * 100).toFixed(2)); };
+        await sleep(500);
+        ${go}` })),
+    // the website (4.3): a tournament bracket, a made-up background picture
+    { name: 'site-cup', snap: CHANNEL, run: `fightcord.modules.get('lobbies')._demo({ v3: true, voice: true, cup: true }); await sleep(900); fightcord.modules.get('lobbies')._tab('cup'); await sleep(900);` },
+    { name: 'site-wall', snap: CHANNEL, wait: 7000, run: `
+        window.Buffer = window.Buffer || { from(s) { const b = atob(s), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; } };
+        const c = document.createElement('canvas'); c.width = 1920; c.height = 1080; const x = c.getContext('2d');
+        const sky = x.createLinearGradient(0, 0, 0, 1080); [['0', '#1b1f4b'], ['.45', '#7a3b78'], ['.72', '#ef7d57'], ['1', '#ffcd75']].forEach(([o, k]) => sky.addColorStop(+o, k));
+        x.fillStyle = sky; x.fillRect(0, 0, 1920, 1080);
+        x.fillStyle = '#fff'; for (let i = 0; i < 160; i++) { x.globalAlpha = .25 + (i % 7) / 12; x.fillRect((i * 613) % 1920, (i * 271) % 470, 2 + i % 2, 2 + i % 2); } x.globalAlpha = 1;
+        x.fillStyle = '#fff1c4'; x.beginPath(); x.arc(980, 640, 150, 0, 7); x.fill();
+        [['#a3506f', 700, 90, 210], ['#5f3466', 800, 120, 330], ['#2b2150', 910, 80, 260]].forEach(([k, base, amp, w], n) => {
+            x.fillStyle = k; x.beginPath(); x.moveTo(0, 1080); for (let i = 0; i <= 1920; i += 12) x.lineTo(i, base + Math.sin(i / w + n * 2) * amp * .5 + Math.sin(i / (w / 3.1) + n) * amp * .22); x.lineTo(1920, 1080); x.fill(); });
+        const th = fightcord.modules.get('discord-theme'); th.setPicture(c.toDataURL('image/png')); th._refresh();
+        await sleep(2500);` },
     { name: 'lobby-voice', snap: CHANNEL, run: `fightcord.modules.get('lobbies')._demo({ voice: true }); await sleep(1500);` },
     // 2.15 pop-ups: the profile popout with quick settings, Tonight, quick settings from the ⋯ menu, notes
     { name: 'pop-profile', snap: CHANNEL, run: `fightcord.modules.get('profile-card')._show(); await sleep(900);` },
@@ -422,7 +476,7 @@ const SCENES = [
         document.querySelectorAll('#fcToasts > *').forEach(t => t.remove());
         up.openPicker(cw.querySelector('.fcupGifBtn'), fightcord.app.chatInput());
         await sleep(300);
-        const s = document.querySelector('.fcupSearch'); s.value = 'street fighter'; s.dispatchEvent(new Event('input', { bubbles: true }));
+        const s = document.querySelector('.fcupSearch'); s.value = '${SITE ? 'gg' : 'street fighter'}'; s.dispatchEvent(new Event('input', { bubbles: true }));
         await sleep(5000);` },
     // the VS the moment a set is agreed: you accept (the challenge card calls this), or they accept yours
     { name: 'vs-accept-mine', snap: CHANNEL, run: `
@@ -726,6 +780,36 @@ const PRELUDE = `
     document.querySelectorAll('#fcToasts > *').forEach(t => t.remove());
     await sleep(300);`;
 
+// --site: before the scene (avatars) and right before the picture (no art left, or it isn't saved)
+const SITE_PRE = `
+    { const D = fightcord.data, was = D.avatarUrl; D.avatarUrl = function (n, g, size) { return 'https://www.gravatar.com/avatar/' + window.__demoHash(String(n || 'x')) + '?s=' + (size || 80) + '&d=retro&f=y'; }; void was;
+      // character faces come from the wiki: their initial instead, also when a card draws itself again
+      const bare = () => document.querySelectorAll('img[src*="supercombo"], img[data-alt*="supercombo"]').forEach(i => { const f = i.closest('.fc-mu-face') || i.parentNode; f.classList.add('nof'); i.remove(); });
+      window.__bare = bare; bare(); new MutationObserver(bare).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] }); }`;
+const SITE_POST = `
+    {
+        const own = (u) => !u || /^(data:|blob:)/.test(u) || u.indexOf(location.origin) === 0 || /^https?:\\/\\/localhost/.test(u) || /gravatar\\.com\\/avatar\\/[0-9a-f]{32}.*f=y/.test(u);
+        window.__bare();
+        const CARDS = [['GG', '#f6b42c', '#14161d'], ['one more?', '#5865f2', '#fff'], ['PARRY', '#e0435c', '#fff'], ['clutch', '#23a55a', '#fff'], ['nice try', '#e9e4d8', '#14161d'], ['go next', '#2b3350', '#fff']];
+        let n = 0;
+        await document.fonts.load("40px Anton").catch(() => 0);
+        const made = (el) => {
+            const r = el.getBoundingClientRect(), inChat = !!el.closest('.chatContent, .fclbLog'), sc = inChat ? Math.min(1, 150 / r.height) : 1, w = Math.max(40, Math.round(r.width * sc)), h = Math.max(40, Math.round(r.height * sc)), k = CARDS[r.top < innerHeight && r.height > 20 ? (el.closest('.chatContent') ? 0 : ++n % CARDS.length) : 0];
+            const c = document.createElement('canvas'); c.width = w * 2; c.height = h * 2; const x = c.getContext('2d'); x.scale(2, 2);
+            x.fillStyle = k[1]; x.fillRect(0, 0, w, h); x.globalAlpha = .12; x.fillStyle = k[2]; for (let i = -h; i < w + h; i += 44) { x.beginPath(); x.moveTo(i, h); x.lineTo(i + 16, h); x.lineTo(i + 16 + h * .5, 0); x.lineTo(i + h * .5, 0); x.fill(); } x.globalAlpha = 1;
+            x.fillStyle = k[2]; x.textAlign = 'center'; x.textBaseline = 'middle'; let fs = Math.min(h * .42, 74); x.font = fs + "px 'FC Display', Anton, Impact"; const tw = x.measureText(k[0]).width; if (tw > w * .8) { fs *= w * .8 / tw; x.font = fs + "px 'FC Display', Anton, Impact"; }
+            x.save(); x.translate(w / 2, h / 2); x.rotate(-.06); x.fillText(k[0], 0, 0); x.restore();
+            const im = document.createElement('img'); im.src = c.toDataURL(); im.className = el.className; im.style.cssText = el.style.cssText; [['width', w + 'px'], ['height', h + 'px'], ['max-height', h + 'px'], ['min-height', '0'], ['object-fit', 'cover']].forEach(([a, b]) => im.style.setProperty(a, b, 'important')); el.replaceWith(im);
+        };
+        const seen = new Set();          // a GIF tile holds a still and a video on top of each other: one card for both
+        [...document.querySelectorAll('img, video')].filter(e => e.offsetWidth > 60 && !own(e.currentSrc || e.src)).forEach(e => {
+            const r = e.getBoundingClientRect(), k = Math.round(r.left / 8) + ':' + Math.round(r.top / 8); if (seen.has(k)) { e.remove(); return; } seen.add(k); made(e); });
+        [...document.querySelectorAll('img')].filter(e => e.offsetWidth && !own(e.currentSrc || e.src) && !/flag|rank|icon|\\.svg/i.test(e.src)).forEach(e => { e.style.visibility = 'hidden'; });
+        document.querySelectorAll('*').forEach(e => { const b = getComputedStyle(e).backgroundImage; if (/url\\(/.test(b) && /supercombo|fightcade\\.com|klipy/i.test(b) && !/flag|rank|icon|\\.svg/i.test(b)) e.style.backgroundImage = 'none'; });
+        document.querySelectorAll('.chatContent, .chatContent *, .fclbLog').forEach(el => { if (el.scrollHeight > el.clientHeight + 20) el.scrollTop = el.scrollHeight; });
+        await sleep(300);
+    }`;
+
 /* ------------------------------------------------------- server + browser */
 
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
@@ -808,12 +892,14 @@ function cdp(wsUrl) {
             const t = await (await fetch(`http://127.0.0.1:${br.port}/json/new?about:blank`, { method: 'PUT' })).json();
             const c = await cdp(t.webSocketDebuggerUrl);
             await c.send('Page.enable');
-            await c.send('Emulation.setDeviceMetricsOverride', { width: sc.w || W, height: sc.h || H, deviceScaleFactor: 1, mobile: false });
+            await c.send('Emulation.setDeviceMetricsOverride', { width: sc.w || W, height: sc.h || H, deviceScaleFactor: SITE ? 2 : 1, mobile: false });
             await c.send('Page.navigate', { url: base + '?s=' + encodeURIComponent(sc.snap) + '&demo=1' + (sc.view ? '&view=' + sc.view : '') + (sc.q ? '&' + sc.q : '') + (LANG ? '&lang=' + LANG : '') });
             await sleep(sc.wait || 6000);
             const code = `(async () => { const sleep = (ms) => new Promise(r => setTimeout(r, ms));
                 ${PRELUDE}
+                ${SITE ? SITE_PRE : ''}
                 ${sc.run}
+                ${SITE ? SITE_POST : ''}
                 ${sc.keepToasts ? '' : "document.querySelectorAll('#fcToasts > *').forEach(t => t.remove()); { const s = document.createElement('style'); s.textContent = '#fcToasts { display: none !important; }'; document.head.appendChild(s); }"}
                 document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} });
                 await sleep(400);
@@ -828,6 +914,8 @@ function cdp(wsUrl) {
                 const shot = await c.send('Page.captureScreenshot', { format: 'png' });
                 const file = path.join(OUT, sc.name + '.png');
                 fs.writeFileSync(file, Buffer.from(shot.result.data, 'base64'));
+                const mk = await c.send('Runtime.evaluate', { expression: 'JSON.stringify(window.__marks || null)', returnByValue: true });
+                if (mk.result && mk.result.result.value.length > 4) fs.writeFileSync(path.join(OUT, sc.name + '.json'), mk.result.result.value);
                 console.log('✓ ' + sc.name + '  ' + Math.round(fs.statSync(file).size / 1024) + ' KB');
             }
             c.close();

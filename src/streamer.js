@@ -35,9 +35,9 @@ const NAMES = [
     '.floatingNotificationsWrapper .content',
     '.ccP.them b', '.fcsc-name', '.hcName', '.hcPlay b', '.fdName', '.frName', '.fcdLiveN b', '.fcdGSide b',
     '.fcsSet .o', '.fcsStats .who .nm', '.fcm-live', '.fcinF', '#fcmsSession td.o', '.fcfmName', '.ntEditWho', '.fcrcSide.r .fcrcName',
-    '#l4Match .l4Name'
+    '#l4Match .l4Name', '.glCase .pl b', '.glCase .who b', '.glInfo h2.ppl'
 ];
-const AVATARS = ['img.avatar', '.avatarWrapper img', '.fc-avatar img', '.matchItem img.image', '.pcFriends img'];
+const AVATARS = ['img.avatar', '.avatarWrapper img', '.fc-avatar img', '.matchItem img.image', '.pcFriends img', '.glCase .pl .ava', '.glCase .who .ava'];
 const OPP = ['#fcmsOverlay .player .pname', '#fcmsOverlay .sub'];
 
 function css() {

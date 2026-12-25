@@ -300,6 +300,8 @@ function onKey(e) {
 
 function open() {
     if (box) { box.querySelector('input').select(); return; }
+    const fm = fc.modules.get('find-match');
+    if (fm && fm.closePop) fm.closePop();
     items = allItems();
     sel = 0; sub = 0;
     box = document.createElement('div');
@@ -372,13 +374,14 @@ const KEYS = [
     { combo: 'Ctrl+Shift+H', label: N_('Streamer mode on or off'), mod: 'streamer' },
     { combo: 'Ctrl+Shift+T', label: N_('Discord theme on or off'), mod: 'discord-theme' },
     { combo: 'Ctrl+Shift+X', label: N_('Chat text style on or off'), mod: 'fontstyle' },
-    { combo: 'Ctrl+Shift+F', label: N_('Next favourite chat text style'), mod: 'fontstyle' },
+    { combo: 'Ctrl+Shift+F', label: N_('Next favorite chat text style'), mod: 'fontstyle' },
     { combo: 'F1–F8', label: N_('Your chat macros (in the chat box)'), mod: 'fontstyle' },
+    { combo: '←→ ↑↓', label: N_('Move through the game library in Discover'), mod: 'discover-library' },
     { combo: 'Esc', label: N_('Close the top pop-up or page') }
 ];
 
 const KEY_NAMES = { ArrowUp: '↑', ArrowDown: '↓', Ctrl: 'Ctrl', Shift: 'Shift', Alt: 'Alt' };
-const capsHtml = (combo) => combo === 'F1–F8' ? '<kbd>F1</kbd>–<kbd>F8</kbd>' : combo.split('+').map(k => `<kbd>${E(KEY_NAMES[k] || k)}</kbd>`).join('<i>+</i>');
+const capsHtml = (combo) => combo === 'F1–F8' ? '<kbd>F1</kbd>–<kbd>F8</kbd>' : combo === '←→ ↑↓' ? '<kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd>' : combo.split('+').map(k => `<kbd>${E(KEY_NAMES[k] || k)}</kbd>`).join('<i>+</i>');
 
 let sheetOpen = null;
 function sheet() {
@@ -455,7 +458,7 @@ html.l4 #fcSwitch .fcswRow.on { background: var(--fc-tint-2); box-shadow: inset 
 html.l4 #fcSwitch .fcswRow .fc-avatar img, html.l4 #fcSwitch .fcswIc { border-radius: 4px !important; }
 html.l4 #fcSwitch .fcswRow .acts .a { border-radius: 3px; }
 html.l4 #fcSwitch .fcswRow .acts .a:hover, html.l4 #fcSwitch .fcswRow .acts .a.on { color: var(--dc-on-accent, #14100a); }
-html.l4 #fcSwitch .fcswH { font: 400 13px/1 var(--l4-display); letter-spacing: .06em; color: var(--dc-muted); }
+html.l4 #fcSwitch .fcswH { font: 700 13px/1 var(--fc-font); letter-spacing: .01em; color: var(--dc-muted); }
 html.l4 #fcSwitch kbd, html.l4 .fcswKey kbd { border-radius: 2px; }
 `;
 

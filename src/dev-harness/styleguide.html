@@ -9,7 +9,7 @@
   Open the "Live" buttons to try toasts, popovers, menus, modals and pages.
 -->
 <style>
-  * { gap: 0 !important; }                     /* Chromium 80: no flex gap */
+  /* (4.2: no blanket gap: 0 any more, it also removed the grid gaps Chromium 80 does have; smoke.js looks for gaps on flex boxes) */
   html, body { margin: 0; }
   /* the theme palettes, as discord-theme.js sets them */
   html.dark    { --dc-bg: #1b1a1f; --dc-bg2: #1b1a1f; --dc-bg3: #131215; --dc-input: #212327; --dc-hover: #1f1e24; --dc-select: #2c2b30; --dc-float: #111113;
@@ -46,8 +46,11 @@
 
   // the core needs fs / path: an in-memory stand-in
   const files = {};
+  const gone = () => Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
   const fsStub = {
-    readFileSync: (p) => { if (!(p in files)) throw new Error('ENOENT'); return files[p]; }, writeFileSync: (p, v) => { files[p] = v; },
+    open: (p, f, cb) => cb(null, p), fsync: (fd, cb) => cb(null), close: (fd, cb) => cb(null), openSync: (p) => p, fsyncSync: () => {}, closeSync: () => {},
+    renameSync: (a, b) => { files[b] = files[a]; delete files[a]; }, unlinkSync: (p) => { delete files[p]; }, copyFileSync: (a, b) => { files[b] = files[a]; },
+    readFileSync: (p) => { if (!(p in files)) throw gone(); return files[p]; }, writeFileSync: (p, v) => { files[p] = v; },
     readdirSync: () => [], statSync: () => { throw new Error('ENOENT'); }, accessSync: () => { throw new Error('ENOENT'); },
     readFile: (p, e, cb) => (typeof e === 'function' ? e : cb)(new Error('ENOENT')), writeFile: (p, v, cb) => { files[p] = v; cb && cb(null); },
     appendFile: (p, v, cb) => cb && cb(null), rename: (a, b, cb) => { files[b] = files[a]; cb && cb(null); }, unlink: (p, cb) => cb && cb(null),

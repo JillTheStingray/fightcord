@@ -44,4 +44,5 @@ test('looks, 3.11: text on the accent is dark on a light accent, white otherwise
     assert.equal(on('#23a55a'), '#fff', 'Discord green keeps white');
     assert.equal(on('#e2d51c'), '#141303');
     assert.notEqual(on('#ffb000'), '#fff', 'the CRT amber gets dark text');
+    assert.notEqual(on('#f0923a'), '#fff', '4.2: orange too, white on it was only 2.4:1');
 });

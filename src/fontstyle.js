@@ -12,7 +12,7 @@
  *     type  /font script   to switch
  *     type  /font off      to go back to normal
  *
- *   - Aa button by the chat box, Ctrl+Shift+F cycles favourites, Ctrl+Shift+X toggles
+ *   - Aa button by the chat box, Ctrl+Shift+F cycles favorites, Ctrl+Shift+X toggles
  *   - /mac F1 gg wp  -> F1 in the chat box types it (Ctrl+F1 sends it)
  */
 
@@ -415,9 +415,9 @@ function setStyle(key, why) {
 
 function cycleFavorite() {
     const favs = (config.favorites || []).filter(k => STYLES[k]);
-    if (!favs.length) { toast(T('No favourites set — star some styles in the picker')); return; }
+    if (!favs.length) { toast(T('No favorites set — star some styles in the picker')); return; }
     const next = favs[(favs.indexOf(config.style) + 1) % favs.length];
-    setStyle(next, fc.t('Favourite'));
+    setStyle(next, fc.t('Favorite'));
 }
 
 function toggleStyle() {
@@ -509,7 +509,7 @@ function openPicker(anchor) {
         const cur = k === config.style;
         return `<div class="fsRow" data-key="${k}" style="display:flex;align-items:center;padding:5px 6px;
                 border-radius:4px;cursor:pointer;${cur ? 'background:var(--accentColor,rgba(100,149,237,.35));' : ''}">
-                <span class="fsStar" data-key="${k}" title="${fc.fmt.esc(T('favourite (Ctrl+Shift+F cycles)'))}"
+                <span class="fsStar" data-key="${k}" title="${fc.fmt.esc(T('favorite (Ctrl+Shift+F cycles)'))}"
                     style="flex:none;width:16px;margin-right:6px;text-align:center;opacity:${fav ? 1 : .3};">★</span>
                 <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"
                     >${k === 'off' ? fc.fmt.esc(T('Normal (off)')) : applyStyle(sample, k)}</span>
@@ -606,14 +606,14 @@ function renderBlock(el) {
     const E = fc.fmt.esc;
     const sw = (key, label, hint) => `<label class="fc-field"><span class="fc-field-text"><b>${E(T(label))}</b><small>${E(T(hint))}</small></span>` +
         `<input type="checkbox" class="fc-switch-in" data-opt="${key}"${config[key] ? ' checked' : ''}><i class="fc-switch"></i></label>`;
-    el.innerHTML = `<div class="fc-set-title">${E(T('Chat font style'))} <small>— ${E(T('everyone sees it'))}</small></div>
+    el.innerHTML = `<div class="fc-set-title">${E(T('Chat font style'))} <small>${E(T('everyone sees it'))}</small></div>
         <div class="fc-field"><span class="fc-field-text"><b>${E(T('Style'))}</b><small class="fsPreview"></small></span><select class="fc-select fsSelect">${buildOptions()}</select></div>
         <div class="fc-field"><span class="fc-field-text"><b>${E(T('Decoration'))}</b></span><select class="fc-select fsDeco">${Object.entries(DECORATIONS).map(([k, v]) =>
             `<option value="${k}"${k === config.decoration ? ' selected' : ''}>${E(T(v.label))}</option>`).join('')}</select></div>
         ${sw('inlineMarkup', 'Inline markup', '*bold* _italic_ ~strike~ `mono` __underline__')}
         ${sw('plainMentions', 'Plain @mentions', 'Never style player names, so pings still reach them')}
         ${sw('readableChat', 'Readable chat', 'Un-style other people’s text (hover shows the original)')}
-        <div class="fc-note">${E(T('Aa button by the chat box · Ctrl+Shift+F cycles favourites · Ctrl+Shift+X toggles · /font and /mac in chat'))}</div>`;
+        <div class="fc-note">${E(T('Aa button by the chat box · Ctrl+Shift+F cycles favorites · Ctrl+Shift+X toggles · /font and /mac in chat'))}</div>`;
     const pv = el.querySelector('.fsPreview');
     if (pv) pv.textContent = decorate(applyStyle(T('Good game! gg 123'), config.style));
 }

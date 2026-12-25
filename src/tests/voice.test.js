@@ -110,3 +110,101 @@ test('voice: messages from someone else, or after the end, are ignored', () => {
     A.leave();
     assert.deepEqual(A.receive({ t: 'hello', from: 'bob', sid: 'y' }), []);
 });
+
+/* ---------------------------------------------------- 4.2: the mic, with a fake browser around it */
+
+// a mic whose copies hear the same sound, and whose switched-off tracks are silent (like the real thing)
+function fakeMic(sound) {
+    const make = () => {
+        const t = { kind: 'audio', enabled: true, readyState: 'live', stop() { t.readyState = 'ended'; } };
+        return { t, getTracks: () => [t], getAudioTracks: () => [t], clone: () => { const c = make(); made.push(c); return c; }, level: () => (t.enabled && t.readyState === 'live' ? sound.now : 0) };
+    };
+    const made = [make()];
+    return { stream: made[0], live: () => made.filter(m => m.t.readyState === 'live').length };
+}
+function browser(getUserMedia) {
+    const ls = {}, toasts = [];
+    const ctx = {
+        createMediaStreamSource: (s) => ({ connect(an) { an.src = s; }, disconnect() {} }),
+        createAnalyser: () => ({ fftSize: 0, getByteTimeDomainData(b) { b.fill(128 + Math.round((this.src.level ? this.src.level() : 0) * 127)); } }),
+        createMediaStreamDestination: () => ({ stream: fakeMic({ now: 0 }).stream })
+    };
+    Object.defineProperty(global, 'navigator', { configurable: true, value: { mediaDevices: { getUserMedia } } });
+    const fc = {
+        config: (id, d) => ({ data: Object.assign(JSON.parse(JSON.stringify(d)), { enabled: true }), save() {} }), own() {}, watch() {}, on: (e, f) => { ls[e] = f; }, emit() {},
+        settings: { section() {}, block() {}, refresh() {} }, modules: { get: () => null }, t: (s, o) => String(s).replace(/\{(\w+)\}/g, (m, k) => (o && o[k] != null ? o[k] : m)), fmt: { esc: String },
+        sound: { ctx: () => ctx, tone() {}, duck() {} }, log: Object.assign(() => {}, { warn() {} }), app: { me: () => 'Alice' },
+        ui: { style() {}, toast: (t) => { toasts.push(t); return { close() {} }; }, ic: () => '' }
+    };
+    const doc = global.document;
+    global.document = { addEventListener() {}, removeEventListener() {}, querySelectorAll: () => [], querySelector: () => null };
+    v.start(fc);
+    return { ls, toasts, stop: () => { v._end('test'); delete global.navigator; if (doc) global.document = doc; else delete global.document; } };
+}
+
+test('voice: the noise gate opens again after a silence (its meter must not listen to the track it switches off)', async () => {
+    const sound = { now: 0 }, mic = fakeMic(sound), b = browser(async () => mic.stream);
+    try {
+        const x = {};
+        assert.equal(await v.rtc.useMic(x, () => true, () => []), true);
+        const tick = (now) => { const on = v.rtc.gate(x.gateSt, x.micLevel(), now, 0.08, 350); x.mic.getAudioTracks()[0].enabled = on; return on; };
+        assert.equal(tick(0), false, 'quiet: closed');
+        sound.now = 0.5;
+        assert.equal(tick(50), true, 'talking: open');
+        sound.now = 0;
+        assert.equal(tick(1000), false);
+        sound.now = 0.5;
+        assert.equal(tick(1050), true, 'and open again');
+        x.micLevel.stop();
+        x.mic.getTracks().forEach(t => t.stop());
+        assert.equal(mic.live(), 0, 'nothing keeps the mic on');
+    } finally { b.stop(); }
+});
+
+test('voice: leaving while the mic is still opening turns it off again; no mic at all means listening only', async () => {
+    const mic = fakeMic({ now: 0 });
+    let open;
+    const b = browser(() => new Promise((res) => { open = res; }));
+    try {
+        const x = {};
+        let here = true;
+        const p = v.rtc.useMic(x, () => here, () => []);
+        here = false;
+        open(mic.stream);
+        assert.equal(await p, false);
+        assert.equal(mic.live(), 0);
+        assert.equal(x.mic, undefined);
+    } finally { b.stop(); }
+    const c = browser(async () => { throw Object.assign(new Error('none'), { name: 'NotFoundError' }); });
+    try {
+        const x = {};
+        assert.equal(await v.rtc.useMic(x, () => true, () => []), true);
+        assert.equal(x.noMic, 'NotFoundError');
+        assert.equal(x.mic.getAudioTracks().length, 1, 'an empty line, so the call still works');
+        assert.equal(c.toasts.length, 1);
+    } finally { c.stop(); }
+});
+
+test('voice: "Not now" counts for the whole set, and the next set asks again', () => {
+    const b = browser(async () => { throw new Error('unused'); });
+    try {
+        b.ls['match:accepted']({ opp: 'Bob' });
+        assert.equal(v._session().opp, 'Bob');
+        v._end('declined');
+        b.ls['match:start']({ opp: 'Bob' });
+        assert.equal(v._session(), null, 'the match starting doesn’t ask again');
+        b.ls['match:end']();
+        b.ls['match:accepted']({ opp: 'Bob' });
+        assert.equal(v._session().opp, 'Bob');
+    } finally { b.stop(); }
+});
+
+test('voice: a lost line: the other side asks, the caller calls again, and a late answer keeps its number', () => {
+    const w = wire({ mode: 'everyone' }, { mode: 'everyone' });
+    w.run('A', w.A.hello());
+    w.run('B', w.B.hello());
+    assert.deepEqual(w.B.receive(w.A.offerMsg('O2', 2)), [{ answer: 'O2', n: 2 }]);
+    assert.deepEqual(w.A.receive(w.B.answerMsg('A2', 2)), [{ accept: 'A2', n: 2 }]);
+    assert.deepEqual(w.A.receive(w.B.againMsg()), [{ again: true }]);
+    assert.deepEqual(w.B.receive(w.A.againMsg()), [], 'only the caller calls');
+});

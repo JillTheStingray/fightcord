@@ -37,6 +37,8 @@ walks you through the rest.
   installs a new version before it loads (verified by checksum). You never need to come back here or
   run the installer again. If Fightcade stays open for days, a green button in the left rail offers a
   restart once an update is ready, and Settings → Updates shows what's new.
+- **Backups:** once a day Fightcord backs up your settings and match history on your PC (Settings →
+  Backup & restore), and keeps the last 7.
 - **Uninstall:** run the installer again → Uninstall. Your settings are kept in a backup folder.
 
 ### Linux (beta)
@@ -80,8 +82,9 @@ the game picture are Windows-only for now) and how to build the Linux release.
   picture or GIF behind the whole window (it keeps the text readable), or your own colours in the theme editor.
 - A Discord-style channel rail, member list (grouped by rank, with ping, Wi-Fi/VPN warnings and
   leaderboard spots), hover cards, a profile popout and a right-click menu.
-- The search tab as a Discover page made for you: your games with your rank and ELO, friends playing now,
-  rivals who are free to play, live matches, this week's events, categories, instant search and game pages.
+- The search tab as a game library, like on a console: your games, popular games, live matches, friends, rivals
+  who are free, this week's events and every genre as big cases in a line. Works with your controller or arcade
+  stick. Prefer rows of cards? One setting brings them back.
 - A new login screen: game art behind a sleek card, the FightCord mascot, and a welcome back with your
   rank and last session.
 - Your style in the emulator: the bar with the names and score in your matches in your theme colour, and
@@ -167,6 +170,10 @@ the game picture are Windows-only for now) and how to build the Linux release.
   - **Events** with Going / Can't make it and a reminder before they start.
   - **A leaderboard:** sets between members in the lobby's game count by themselves, and the top
     player is King of the lobby.
+- **New in 4.2:**
+  - **Tournaments:** 3 to 16 players, single elimination. The bracket fills itself from the sets you play,
+    and your next match waits on the lobby's Home with a Challenge button.
+  - **Polls:** a question with 2 to 6 answers, in lobbies and group DMs.
 
 ![A private lobby: channels and the voice room on the left, the chat, and the member list](docs/screenshots/lobby.png)
 

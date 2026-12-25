@@ -14,12 +14,10 @@
  */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
 
 let fc = null;
 let store = null, cfg = null;          // feed-config.json
-const FILE = path.join(__dirname, 'feed-history.json');
+const FILE = 'feed-history.json';
 const MAX = 200;
 const E = (s) => fc.fmt.esc(s);
 const T = (s, v) => fc.t(s, v);
@@ -35,15 +33,15 @@ let seq = 0;
 let saveTimer = 0;
 
 function load() {
-    try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); items = Array.isArray(j.items) ? j.items.slice(-MAX) : []; }
-    catch (e) { items = []; }
+    const j = fc.files.readKept(FILE, null);
+    items = j && Array.isArray(j.items) ? j.items.slice(-MAX) : [];
     seq = items.reduce((n, it) => Math.max(n, +String(it.id).slice(1) || 0), 0);
 }
 function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         saveTimer = 0;
-        fs.writeFile(FILE, JSON.stringify({ v: 1, items: items.slice(-MAX) }), () => {});
+        fc.files.saveKept(FILE, { v: 1, items: items.slice(-MAX) });
     }, 2000);
 }
 
@@ -388,6 +386,7 @@ function start(f) {
     cfg = store.data;
     load();
     fc.ui.style('fdStyle', CSS);
+    fc.own(() => { if (saveTimer) { clearTimeout(saveTimer); saveTimer = 0; fc.files.saveKeptSync(FILE, { v: 1, items: items.slice(-MAX) }); } });
     fc.own(() => { close(); document.querySelectorAll('.fdPill').forEach(p => p.remove()); fc.ui.style('fdStyle', null); });
     fc.tick(scan, 2000, { delay: 4000, whileHidden: true });
     fc.tick(pumpLookups, 5000, { whileHidden: true });

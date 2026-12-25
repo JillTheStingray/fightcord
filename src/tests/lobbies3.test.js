@@ -234,3 +234,29 @@ test('message groups: a reply starts its own group (its quote goes on top)', () 
     assert.equal(g[1].re, 'zz');
     assert.equal(g[0].re, '');
 });
+
+test('the copy on this PC: hundreds of sets never push out the lobby itself (4.2)', () => {
+    const list = [];
+    const add = (pk, at, b, ok) => list.push({ id: id(), pk, at, ep: 0, b, ok: !!ok });
+    add('own1', 100, { t: 'info', name: 'FNF', mods: ['mod1'], members: [['own1', 'Owner'], ['mod1', 'Mo']] }, true);
+    add('aa', 101, { t: 'join', n: 'Ann' }); add('bb', 102, { t: 'join', n: 'Ben' });
+    add('own1', 103, { t: 'rekey', ep: 1 }, true);
+    add('mod1', 104, { t: 'pin', m: 'm1', on: true }, true);
+    let out = list;
+    for (let i = 0; i < 1500; i++) {
+        out.push({ id: id(), pk: 'aa', at: 1000 + i, ep: 0, b: i % 2 ? { t: 'msg', x: 'hi ' + i } : { t: 'set', q: 'q' + i, o: 'bb', w: 3, l: 1 } });
+        if (out.length > 400) out = L.trimCache(out);
+    }
+    const n = (t) => out.filter(x => x.b.t === t).length;
+    assert.deepEqual([n('info'), n('join'), n('rekey'), n('pin')], [1, 2, 1, 1]);
+    assert.equal(n('set'), 600);
+    assert.equal(n('msg'), 300);
+    assert.ok(out.some(x => x.b.x === 'hi 1499') && !out.some(x => x.b.x === 'hi 1'), 'the newest messages');
+    assert.ok(out.every((x, i) => !i || out[i - 1].at <= x.at), 'still in order');
+    // it all reads back as the same lobby
+    const r = L.Room({ pre: 'own' });
+    out.forEach(x => r.apply(x));
+    assert.equal(r.info.name, 'FNF');
+    assert.ok(r.members.has('aa') && r.members.has('bb'));
+    assert.equal(r.board()[0].w, 600);
+});

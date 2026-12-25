@@ -60,18 +60,8 @@ const mod = (id) => fc.modules.get(id);
 
 /* ------------------------------------------------------------------ regions */
 
-// ISO 3166 alpha-2 -> continent, for the "My region" filter (and challenge filters)
-const CONTINENTS = {
-    Europe: 'ad al at ax ba be bg by ch cy cz de dk ee es fi fo fr gb gg gi gr hr hu ie im is it je li lt lu lv mc md me mk mt nl no pl pt ro rs ru se si sk sm ua va xk',
-    'North America': 'us ca mx gt bz sv hn ni cr pa cu do ht jm pr bs bb tt ag dm gd kn lc vc aw cw bq sx bm ky tc vg vi gl pm mq gp ms ai bl mf',
-    'South America': 'ar bo br cl co ec fk gf gy pe py sr uy ve',
-    Asia: 'af am az bh bd bt bn kh cn ge hk in id ir iq il jp jo kz kw kg la lb mo my mv mn mm np kp om pk ps ph qa sa sg kr lk sy tw tj th tl tr tm ae uz vn ye',
-    Africa: 'dz ao bj bw bf bi cm cv cf td km cg cd ci dj eg gq er et ga gm gh gn gw ke ls lr ly mg mw ml mr mu ma mz na ne ng rw st sn sc sl so za ss sd sz tz tg tn ug zm zw eh re yt sh',
-    Oceania: 'au nz fj pg sb vu nc pf ws to ki fm mh pw nr tv ck nu gu mp as'
-};
-const CONTINENT_OF = {};
-Object.keys(CONTINENTS).forEach(c => CONTINENTS[c].split(' ').forEach(cc => { CONTINENT_OF[cc] = c; }));
-const continentOf = (cc) => CONTINENT_OF[String(cc || '').toLowerCase()] || null;
+// country -> region, for the "My region" filter (the list is in countries.js)
+const continentOf = (cc) => { const c = mod('countries'); return (c && c.continentOf(cc)) || null; };
 
 function myContinent() {
     const u = fc.app.user(fc.app.me())[1];
@@ -359,7 +349,7 @@ function hiddenByFilter(info) {
     if (f.lowPing && !(info.ping != null && info.ping < 100)) return true;
     if (f.region) {
         const mine = myContinent();
-        if (mine && CONTINENT_OF[info.cc] !== mine) return true;
+        if (mine && continentOf(info.cc) !== mine) return true;
     }
     return false;
 }
@@ -623,6 +613,8 @@ ${P} .userItem .nameAndGame > .fcm-live .dot { width: 6px; height: 6px; margin-r
 ${P} .userItem .nameAndGame > .fcm-live b { color: var(--fc-text); font-weight: 600; margin-left: 3px; }
 ${P} .userItem .nameAndGame > .fcm-live .w { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 6px; border-radius: var(--fc-r1); font-size: var(--fc-fs-xs);
     font-weight: 600; line-height: 16px; color: var(--fc-muted); background: transparent; box-shadow: inset 0 0 0 1px var(--fc-tint-4); cursor: pointer; flex: none; transition: background var(--fc-fast) ease, color var(--fc-fast) ease, box-shadow var(--fc-fast) ease; }
+${P} .userItem .nameAndGame > .fcm-live .w { position: relative; }
+${P} .userItem .nameAndGame > .fcm-live .w::after { content: ''; position: absolute; top: -8px; bottom: -8px; left: -6px; right: -6px; }
 ${P} .userItem.fcm-playing:hover .nameAndGame > .fcm-live .w { color: var(--fc-text); background: var(--fc-tint-2); box-shadow: none; }
 ${P} .userItem .nameAndGame > .fcm-live .w:hover, ${P} .userItem.fcm-playing:hover .nameAndGame > .fcm-live .w:hover { color: #fff; background: var(--fc-danger); box-shadow: none; }
 ${P} .userItem.fcm-playing .nameAndGame .game { display: none !important; }
@@ -691,7 +683,7 @@ html.l4 body .usersListWrapper .userItem.fcm-row:hover > .fcm-mn, html.l4 body .
 html.l4 body .usersListWrapper .userItem > .fcm-qc { border-radius: 3px; background: var(--fc-accent); color: var(--dc-on-accent, #14100a); clip-path: var(--l4-cut-sm); }
 html.l4 body .usersListWrapper .userItem .fcm-gh { left: 8px; padding-left: 12px; text-transform: none !important; background: none !important; color: var(--dc-head) !important; }
 html.l4 body .usersListWrapper .userItem .fcm-gh::before { content: ''; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; background: var(--fcm-bar, var(--fc-accent)); transform: skewX(-12deg); }
-html.l4 body .usersListWrapper .userItem .fcm-gh > span { font: 400 15px/26px var(--l4-display) !important; letter-spacing: .04em !important; }
+html.l4 body .usersListWrapper .userItem .fcm-gh > span { font: 700 14px/26px var(--fc-font) !important; letter-spacing: .01em !important; }
 html.l4 body .usersListWrapper .userItem .fcm-gh > em { margin-left: 7px; font: 600 var(--fc-fs-sm)/26px var(--fc-font); font-style: normal; color: var(--dc-muted); }
 html.l4 body .usersListWrapper .userItem .fcm-gh > i { order: 0; margin-left: 4px; opacity: 0; transition: opacity var(--fc-fast) ease, transform var(--fc-fast); }
 html.l4 body .usersListWrapper .userItem .fcm-gh:hover > i, html.l4 body .usersListWrapper .userItem .fcm-gh.folded > i { opacity: .7; }

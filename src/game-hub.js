@@ -24,7 +24,8 @@ const lc = (s) => String(s || '').toLowerCase();
 const shortName = (full) => String(full || '').replace(/\s*\([^)]*\)\s*$/, '');
 
 const TABS = [['rankings', N_('Rankings'), 'trophy'], ['replays', N_('Replays'), 'play'], ['events', N_('Events'), 'clock'], ['profile', N_('Profile'), 'user'], ['matchups', N_('Matchups'), 'note'], ['trials', N_('Trials'), 'target']];
-const FILTERS = [['all', N_('All')], ['mine', N_('Mine')], ['friends', N_('Friends')], ['top', N_('Top 100')]];
+const FILTERS = [['all', N_('All')], ['mine', N_('Mine')], ['friends', N_('Friends')], ['top', N_('Top 100')], ['saved', N_('Saved')]];
+const sv = { q: '', all: false };                       // the Saved filter (4.2, saved-replays.js)
 
 /* --------------------------------------------------------------- pure parts */
 
@@ -80,17 +81,33 @@ const ASK = (ttl) => ({ ttl, priority: 'high', wait: 120000 });
 
 // Pictures: Fightcade's rankings and replays name players without their picture. Players in
 // your channels have one (their gravatar), so every one seen is remembered (no extra requests).
-let seen = null, seenStore = null, seenDirty = false;
-function rememberAvatars() {
-    if (!seen) return;
-    const all = fc.app.users();
-    Object.keys(all).forEach(n => {
-        const g = all[n] && all[n].gravatar;
-        if (g && seen[lc(n)] !== g) { seen[lc(n)] = g; seenDirty = true; }
+let seen = null, seenStore = null, seenDirty = false, seenSaved = 0;
+const SEEN_MAX = 6000, SEEN_EVERY = 5 * 60000;
+// who's online now goes into `seen`; over the limit, the ones longest gone make room -> did anything change?
+// (4.2: people who are online are never dropped. They used to be, came back on the next pass, and the
+// whole file was written again every 30 seconds.)
+function noteAvatars(seenMap, users, max) {
+    const here = new Set();
+    let changed = false;
+    Object.keys(users).forEach(n => {
+        const g = users[n] && users[n].gravatar, k = lc(n);
+        if (!g) return;
+        here.add(k);
+        if (seenMap[k] !== g) { seenMap[k] = g; changed = true; }
     });
-    const keys = Object.keys(seen);
-    if (keys.length > 6000) keys.slice(0, keys.length - 6000).forEach(k => { delete seen[k]; });
-    if (seenDirty) { seenDirty = false; seenStore.save(); }
+    let over = Object.keys(seenMap).length - max;
+    if (over > 0) {
+        Object.keys(seenMap).forEach(k => { if (over > 0 && !here.has(k)) { delete seenMap[k]; over--; changed = true; } });
+    }
+    return changed;
+}
+function rememberAvatars(leaving) {
+    if (!seen) return;
+    if (noteAvatars(seen, fc.app.users(), SEEN_MAX)) seenDirty = true;
+    if (!seenDirty || (!leaving && Date.now() - seenSaved < SEEN_EVERY)) return;
+    seenDirty = false;
+    seenSaved = Date.now();
+    if (leaving) seenStore.saveNow(true); else seenStore.save();
 }
 const gravatarOf = (name, given) => given || ((fc.app.user(name)[1] || {}).gravatar) || (seen && seen[lc(name)]) || '';
 const ava = (name, size, given) => `<span class="fc-avatar" style="--sz:${size}px"><img src="${E(fc.data.avatarUrl(name, gravatarOf(name, given), size * 2))}" alt="" loading="lazy"></span>`;
@@ -187,6 +204,37 @@ function rankingsHtml() {
         (!rk.done && !rk.q ? `<div class="ghMore">${rk.busy ? shimmer(2) : fc.ui.btn('Load more', { kind: 'sec', size: 'sm', act: 'rk-more' })}</div>` : '');
 }
 
+// the star that keeps a replay (4.2)
+const starHtml = (q, on) => `<button type="button" class="ghStar${on ? ' on' : ''}" data-keep="${E(q)}" aria-pressed="${on}" title="${ET(on ? 'Remove from saved replays' : 'Save this replay')}">${fc.ui.ic('star', on ? 'fill' : '')}</button>`;
+function savedHtml() {
+    const s = mod('saved-replays');
+    if (!s) return fc.ui.empty({ icon: 'star', title: 'Saved replays are turned off', sub: 'Turn on Saved replays in Settings → Plugins.' });
+    const here = s.list('', view.rom).length;
+    const bar = `<div class="ghBar"><input class="fc-input ghSearch ghSvSearch" placeholder="${ET('Find a player or note…')}" value="${E(sv.q)}">` +
+        `<span class="ghSeg"><span class="${sv.all ? '' : 'on'}" data-sv-all="0">${ET('This game')}</span><span class="${sv.all ? 'on' : ''}" data-sv-all="1">${ET('All games')}</span></span></div>`;
+    const list = s.list(sv.q, sv.all ? '' : view.rom);
+    if (!list.length) {
+        if (sv.q.trim()) return bar + `<div class="ghEmpty">${ET('Nothing saved matches “{q}”.', { q: sv.q.trim() })}</div>`;
+        return bar + fc.ui.empty({ icon: 'star', title: s.count && !here ? 'Nothing saved in this game yet' : 'No saved replays yet', sub: 'Press the star on a replay here, on a match result card or in Your stats to keep it.' });
+    }
+    const pl = (n, win, right) => `<span class="pl${right ? ' r' : ''}${win ? ' win' : ''}"><b data-scout="${E(n)}">${E(n)}</b></span>`;
+    return bar + `<div class="ghList saved">${list.map(x => {
+        const known = x.sa != null && x.sb != null;
+        return `<div class="ghRep">${pl(x.a, known && x.sa > x.sb)}<span class="sc">${known ? `${x.sa} – ${x.sb}` : 'vs'}</span>${pl(x.b, known && x.sb > x.sa, true)}` +
+            `<span class="meta">${x.ft ? 'FT' + x.ft : ''}</span><span class="when">${x.at ? E(fc.fmt.ago(x.at)) : ''}</span>` +
+            fc.ui.btn('Watch', { size: 'sm', icon: 'play', cls: 'ghWatch', attrs: `data-replay="${E(x.u)}"`, title: 'Watch the replay in Fightcade' }) + starHtml(x.q, true) +
+            `<div class="ghSub"><button type="button" class="ghNote${x.note ? '' : ' none'}" data-sv-note="${E(x.q)}" title="${ET('Edit the note')}">${fc.ui.ic('note')}<span>${x.note ? E(x.note) : ET('Add a note')}</span></button>${sv.all ? `<span class="g">${E(shortName(x.game) || x.rom)}</span>` : ''}</div></div>`;
+    }).join('')}</div>`;
+}
+// a row's star: the row knows the rest
+function keepRow(q) {
+    const s = mod('saved-replays');
+    if (!s) return;
+    const r = rp.filter === 'saved' ? null : rp.rows.find(x => x.quark === q);
+    if (!r) { s.remove(q); return; }
+    const [a, b] = r.players;
+    s.toggle({ replay: r.replay, a: a.name, b: b.name, sa: a.score, sb: b.score, ft: r.ft, at: r.at, game: view.channel });
+}
 function replaysHtml() {
     const fr = mod('friends');
     const board = fc.api.cachedBoard(view.rom);
@@ -196,9 +244,11 @@ function replaysHtml() {
     const rows = filterReplays(rp.rows, rp.filter, ctx);
     const bar = `<div class="ghBar"><span class="ghSeg">${FILTERS.map(([k, l]) => `<span class="${rp.filter === k ? 'on' : ''}" data-filter="${k}">${ET(l)}</span>`).join('')}</span>` +
         `<span class="fc-grow"></span>${siteLink('replays')}</div>`;
+    if (rp.filter === 'saved') return bar + savedHtml();
     if (!rp.rows.length && rp.busy) return bar + shimmer(8);
     if (!rp.rows.length && rp.err) return bar + failed(rp.err, 'rp-retry');
     if (!rows.length) return bar + fc.ui.empty({ icon: 'play', title: rp.filter === 'friends' ? 'No replays with your friends here yet' : rp.filter === 'top' ? 'No top-100 players in these replays' : 'No replays yet' });
+    const keep = mod('saved-replays');
     const side = (p, win, right) => `<span class="pl${right ? ' r' : ''}${win ? ' win' : ''}">${right ? '' : flag(p.cc)}<b data-scout="${E(p.name)}">${E(p.name)}</b>${right ? flag(p.cc) : ''}</span>`;
     const list = rows.map(r => {
         const [a, b] = r.players;
@@ -208,7 +258,8 @@ function replaysHtml() {
         const meta = [r.ft ? 'FT' + r.ft : '', r.dur ? Math.round(r.dur / 60) + ' min' : ''].filter(Boolean).join(' · ');
         return `<div class="ghRep">${side(a, r.winner === 0)}<span class="sc">${sc}</span>${side(b, r.winner === 1, true)}` +
             `<span class="meta">${E(meta)}</span><span class="when">${when}</span>` +
-            (r.replay ? fc.ui.btn('Watch', { size: 'sm', icon: 'play', cls: 'ghWatch', attrs: `data-replay="${E(r.replay)}"`, title: 'Watch the replay in Fightcade' }) : '<span class="ghWatch none"></span>') + '</div>';
+            (r.replay ? fc.ui.btn('Watch', { size: 'sm', icon: 'play', cls: 'ghWatch', attrs: `data-replay="${E(r.replay)}"`, title: 'Watch the replay in Fightcade' }) : '<span class="ghWatch none"></span>') +
+            (r.replay && keep ? starHtml(r.quark, keep.has(r.quark)) : '<span></span>') + '</div>';
     }).join('');
     return bar + `<div class="ghList">${list}</div>` + (!rp.done ? `<div class="ghMore">${rp.busy ? shimmer(2) : fc.ui.btn('Load more', { kind: 'sec', size: 'sm', act: 'rp-more' })}</div>` : '');
 }
@@ -366,7 +417,7 @@ function render() {
 function showTab(tab) {
     view.tab = tab;
     if (tab === 'rankings' && !rk.rows.length) loadRanks(false);
-    if (tab === 'replays' && !rp.rows.length) loadReplays(false);
+    if (tab === 'replays' && !rp.rows.length && rp.filter !== 'saved') loadReplays(false);
     if (tab === 'profile') loadProfile(view.who || pf.name || fc.app.me());
     render();
 }
@@ -398,7 +449,19 @@ function onClick(e) {
     const row = t.closest('.ghRow[data-name]');
     if (row) { view.who = row.dataset.name; showTab('profile'); return; }
     const f = t.closest('[data-filter]');
-    if (f) { if (rp.filter !== f.dataset.filter) { rp.filter = f.dataset.filter; rp.rows = []; rp.done = false; loadReplays(false); } return; }
+    if (f) {
+        if (rp.filter === f.dataset.filter) return;
+        rp.filter = f.dataset.filter;
+        if (rp.filter === 'saved') { render(); return; }           // it's all on this PC
+        rp.rows = []; rp.done = false; loadReplays(false);
+        return;
+    }
+    const kp = t.closest('[data-keep]');
+    if (kp) { keepRow(kp.dataset.keep); return; }
+    const sa = t.closest('[data-sv-all]');
+    if (sa) { sv.all = sa.dataset.svAll === '1'; render(); return; }
+    const sn = t.closest('[data-sv-note]');
+    if (sn) { const s = mod('saved-replays'); if (s) s.editNote(sn.dataset.svNote); return; }
     const rpl = t.closest('[data-replay]');
     if (rpl) { openUri(rpl.dataset.replay); return; }
     const site = t.closest('[data-site]');
@@ -431,7 +494,8 @@ function onClick(e) {
 function onInput(e) {
     const tc = view.tab === 'trials' ? mod('trial-community') : null;
     if (tc && tc.hubInput && tc.hubInput(e, render)) return;
-    if (e.target.classList.contains('ghMuSearch')) { mu.q = e.target.value; render(); }
+    if (e.target.classList.contains('ghSvSearch')) { sv.q = e.target.value; render(); }
+    else if (e.target.classList.contains('ghMuSearch')) { mu.q = e.target.value; render(); }
     else if (e.target.classList.contains('ghSearch')) { rk.q = e.target.value; render(); }
 }
 function onChange(e) {
@@ -483,6 +547,9 @@ html.gh-on .channelToolbar .channelInfo .ghNative { display: none !important; }
     opacity: .16; filter: saturate(1.2); pointer-events: none; image-rendering: pixelated; }
 #ghHub .fc-page-h > * { position: relative; }
 #ghHub .ghTabs { display: inline-flex; margin-right: 12px; }
+#ghHub .ghTabs [data-tab] { white-space: nowrap; }
+#ghHub .fc-page-h .t { min-width: 0; }
+#ghHub .fc-page-h .t .tt { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #ghHub .ghTabBtn { display: inline-flex; align-items: center; height: 30px; padding: 0 12px; margin-left: 4px; border-radius: 6px; cursor: pointer;
     font: 600 var(--fc-fs-ui)/30px var(--fc-font); color: var(--fc-text); }
 #ghHub .ghTabBtn .fc-ic { width: 15px; height: 15px; margin-right: 6px; }
@@ -499,7 +566,7 @@ html.l4 #ghHub .fc-page-h > * { z-index: 1; }
 html.l4 #ghHub .fc-page-h .tt { font-size: 30px; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
 html.l4 #ghHub .ghTabBtn { border-radius: 3px; }
 html.l4 #ghHub .ghTabBtn.on { border-radius: 0; clip-path: var(--l4-cut-sm); color: var(--dc-on-accent, #14100a); }
-html.l4 #ghHub .ghCols { font: 400 12px/1 var(--l4-display); letter-spacing: .08em; text-transform: none; }
+html.l4 #ghHub .ghCols { font: 700 12px/1 var(--fc-font); letter-spacing: .01em; text-transform: none; }
 html.l4 #ghHub .ghRow { border-radius: 3px; }
 html.l4 #ghHub .ghRow .pos { font: 400 18px/1 var(--l4-display); letter-spacing: .02em; }
 html.l4 #ghHub .ghRow .pos.top1, html.l4 #ghHub .ghRow .pos.top2, html.l4 #ghHub .ghRow .pos.top3 { border-radius: 0; transform: skewX(-10deg); width: 30px; font: 400 18px/26px var(--l4-display); }
@@ -552,8 +619,20 @@ html.l4 #ghHub .ghSeg span.on { color: var(--dc-on-accent, #14100a); }
 #ghHub .ghMore { display: flex; justify-content: center; padding: 14px 0; }
 #ghHub .ghEmpty { padding: 18px 10px; color: var(--fc-muted); }
 #ghHub .ghEmpty .fc-btn { margin-left: 8px; }
-#ghHub .ghRep { display: grid; grid-template-columns: 1fr 70px 1fr 110px 90px 92px; align-items: center; min-height: 44px; padding: 0 10px; border-radius: var(--fc-r2); }
+#ghHub .ghRep { display: grid; grid-template-columns: minmax(0, 1fr) 70px minmax(0, 1fr) 110px 90px 92px 36px; align-items: center; min-height: 44px; padding: 0 10px; border-radius: var(--fc-r2); }
 #ghHub .ghRep:hover { background: var(--fc-hover); }
+#ghHub .ghStar, #ghHub .ghNote { border: 0; background: none; padding: 0; cursor: pointer; color: var(--fc-muted); font: var(--fc-fs-ui)/1.4 var(--fc-font); }
+#ghHub .ghStar { justify-self: end; width: 28px; height: 28px; border-radius: var(--fc-r1); font-size: 16px; }
+#ghHub .ghStar:hover { color: var(--fc-head); background: var(--fc-tint-2); }
+#ghHub .ghStar.on { color: #f0b232; }
+#ghHub .ghList.saved .ghRep { padding-top: 6px; padding-bottom: 6px; }
+#ghHub .ghSub { grid-column: 1 / -1; display: flex; align-items: center; min-width: 0; }
+#ghHub .ghSub .g { flex: none; max-width: 45%; margin-left: auto; padding-left: 16px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fc-muted); font-size: var(--fc-fs-ui); }
+#ghHub .ghNote { display: flex; align-items: center; min-width: 0; min-height: 24px; text-align: left; color: var(--fc-text); }
+#ghHub .ghNote.none { color: var(--fc-muted); }
+#ghHub .ghNote:hover span { text-decoration: underline; }
+#ghHub .ghNote .fc-ic { flex: none; margin-right: 6px; }
+#ghHub .ghNote span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #ghHub .ghRep .pl { display: flex; align-items: center; min-width: 0; color: var(--fc-text); }
 #ghHub .ghRep .pl.r { justify-content: flex-end; }
 #ghHub .ghRep .pl .fc-flag { margin: 0 6px; }
@@ -635,10 +714,15 @@ function start(f) {
     fc.own(fc.ui.header.more({ id: 'hub-trials', label: N_('Combo trials'), icon: 'target', order: 24, fn: hubAt('trials'), show: (ctx) => /^sfiii3/i.test((ctx && ctx.rom) || '') }));
     // a note changed (the editor sits above the page): its card shows it
     fc.on('notes:changed', () => { if (page && view.tab === 'matchups') render(); });
+    fc.on('saved-replays:changed', () => { if (page && view.tab === 'replays') render(); });
     fc.on('trials:changed', () => { if (page && view.tab === 'trials') render(); });
     seenStore = fc.config('game-hub', { avatars: {} });
     seen = seenStore.data.avatars || (seenStore.data.avatars = {});
-    fc.tick(rememberAvatars, 30000, { delay: 5000 });
+    seenSaved = Date.now();
+    fc.tick(() => rememberAvatars(false), 30000, { delay: 5000 });
+    const bye = () => rememberAvatars(true);
+    window.addEventListener('beforeunload', bye);
+    fc.own(() => { window.removeEventListener('beforeunload', bye); bye(); });
     // while something waits out a pause: count down in place (no redraw, the list keeps its scroll)
     fc.tick(() => {
         if (!page) return;
@@ -658,5 +742,5 @@ const api = {
     _view: () => Object.assign({}, view, { ranks: rk.rows.length, replays: rp.rows.length, profile: pf.name })
 };
 
-module.exports = { id: 'game-hub', name: 'Game hub', start, replayRow, filterReplays, searchRanks, rankRow };
+module.exports = { id: 'game-hub', name: 'Game hub', start, noteAvatars, replayRow, filterReplays, searchRanks, rankRow };
 Object.keys(api).forEach(k => Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)));

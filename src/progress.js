@@ -13,12 +13,10 @@
  */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
 
 let fc = null;
 let store = null, cfg = null;          // progress-config.json
-const FILE = path.join(__dirname, 'rank-history.json');
+const FILE = 'rank-history.json';
 const MAX_POINTS = 4000;
 const DAY = 86400000;
 
@@ -64,14 +62,14 @@ function summary(points, rom) {
 let points = [];
 let saveTimer = 0;
 function load() {
-    try { const j = JSON.parse(fs.readFileSync(FILE, 'utf8')); points = Array.isArray(j.points) ? j.points : []; }
-    catch (e) { points = []; }
+    const j = fc.files.readKept(FILE, null);
+    points = j && Array.isArray(j.points) ? j.points : [];
 }
 function save() {
     clearTimeout(saveTimer);
     saveTimer = setTimeout(() => {
         saveTimer = 0;
-        fs.writeFile(FILE, JSON.stringify({ v: 1, points }), (e) => { if (e) fc.log.warn('rank history save failed', e.message); });
+        fc.files.saveKept(FILE, { v: 1, points }, (e) => { if (e) fc.log.warn('rank history save failed', e.message); });
     }, 500);
 }
 
@@ -270,7 +268,7 @@ function start(f) {
     cfg = store.data;
     load();
     fc.ui.style('prgStyle', CSS);
-    fc.own(() => { fc.ui.style('prgStyle', null); if (saveTimer) { clearTimeout(saveTimer); fs.writeFileSync(FILE, JSON.stringify({ v: 1, points })); } });
+    fc.own(() => { fc.ui.style('prgStyle', null); if (saveTimer) { clearTimeout(saveTimer); fc.files.saveKeptSync(FILE, { v: 1, points }); } });
     const stats = fc.modules.get('stats');
     if (stats && stats.addTab) fc.own(stats.addTab({ id: 'progress', label: 'Progress', order: 20, html: tabHtml, after: tabAfter }));
     // after a set, Fightcade updates your rank within a minute or so

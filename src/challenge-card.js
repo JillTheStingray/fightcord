@@ -72,6 +72,9 @@ function show(d, fromQueue) {
     if (cards.has(k) || (!fromQueue && waiting.some(w => w.channel + '|' + w.id === k))) return;
     if (!d.demo && !fromQueue && decide(queueMode(), cards.size, meInMatch()) === 'wait') { waiting.push(d); updateWaiting(); return; }
     if (cards.size >= MAX) close([...cards.keys()][0]);
+    // 4.2: the card opens where Find a match may be: that pop-up makes room
+    const fm = fc.modules.get('find-match');
+    if (fm && fm.closePop) fm.closePop();
     const u = fc.app.user(d.name)[1] || {};
     const cc = u.country && u.country.iso_code ? String(u.country.iso_code).toLowerCase() : '';
     const rank = fc.data.rankLetter((u.channelRank && u.channelRank[d.channel]) || 0);
@@ -128,14 +131,14 @@ function show(d, fromQueue) {
     setTimeout(() => el.classList.add('in'), 16);
     updateWaiting();
     if (cfg.sound && !d.silent) ring();
-    fillOdds(el, d.name);
+    fillOdds(el, d.name, d.channel);
 }
 
-function fillOdds(el, name) {
+function fillOdds(el, name, channel) {
     const scout = mod('scout');
     const setTxt = (sel, t) => { const x = el.querySelector(sel); if (x) x.textContent = t; };
     if (!scout || !scout.scoutData) { setTxt('.ccElo', '—'); setTxt('.ccOdds', '—'); return; }
-    scout.scoutData(name).then(data => {
+    scout.scoutData(name, channel).then(data => {
         if (!el.isConnected) return;
         setTxt('.ccElo', data && data.elo ? fc.data.fmtElo(data.elo) + (data.elo.est ? ' est.' : '') : '—');
         if (data && data.odds) {
@@ -286,11 +289,11 @@ const CSS = `
    display font, square stat boxes, Accept as the cut primary button, the ring pulsing three times (not forever) */
 html.l4 .ccCard { border-radius: 6px; background: var(--dc-bg3, var(--fc-s0)); box-shadow: inset 0 3px 0 var(--fc-accent), 0 0 0 1px var(--dc-divider), 0 18px 44px rgba(0,0,0,.6); }
 html.l4 .ccGlow { opacity: .6; }
-html.l4 .ccTitle { font: 400 15px/1 var(--l4-display); letter-spacing: .05em; text-transform: none; }
+html.l4 .ccTitle { font: 700 14px/1 var(--fc-font); letter-spacing: .01em; text-transform: none; }
 html.l4 .ccFt, html.l4 .ccQueue { border-radius: 0; transform: skewX(-10deg); }
 html.l4 .ccFt.ranked { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); }
 html.l4 .ccP > b { font: 400 22px/1.15 var(--l4-display); letter-spacing: .02em; }
-html.l4 .ccP.me > b { font: 400 15px/1.2 var(--l4-display); }
+html.l4 .ccP.me > b { font: 700 14px/1.2 var(--fc-font); }
 html.l4 .ccVsTxt { font: 400 34px/1 var(--l4-display); font-style: normal; transform: skewX(-8deg); text-shadow: 3px 3px 0 rgba(0,0,0,.4); }
 html.l4 .ccRing { border-radius: 10px; }
 html.l4 .ccRing .fc-avatar img { border-radius: 7px !important; }

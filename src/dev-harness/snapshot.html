@@ -12,7 +12,7 @@
 -->
 <style>
   /* Fightcade quirks reproduced on purpose (Electron 8 / Chromium 80): no flex gap. */
-  * { gap: 0 !important; }
+  /* (4.2: no blanket gap: 0 any more, it also removed the grid gaps Chromium 80 does have; smoke.js looks for gaps on flex boxes) */
   #harnessBar { position:fixed; right:8px; bottom:8px; z-index:2147483647; font:12px system-ui,sans-serif;
     background:#000c; color:#fff; padding:6px 10px; border-radius:6px; }
   #harnessBar a { color:#8ab4ff; margin-left:8px; }
@@ -114,6 +114,9 @@
       unlinkSync: (p) => { delete _files[p]; },
       copyFileSync: (a, b) => { _files[b] = _files[a]; },
       accessSync: (p) => { if (!(p in _files)) throw new Error('ENOENT ' + p); },
+      // a file handle here is just the path
+      open: (p, f, cb) => setTimeout(() => cb(null, p), 0), fsync: (fd, cb) => setTimeout(() => cb(null), 0), close: (fd, cb) => setTimeout(() => cb(null), 0),
+      openSync: (p) => p, fsyncSync: () => {}, closeSync: () => {}, renameSync: (a, b) => { _files[b] = _files[a]; _mtimes[b] = Date.now() + Math.random(); delete _files[a]; },
       // the async calls fightcord-core.js uses (config / history / debug log saves)
       readFile: (p, enc, cb) => { cb = typeof enc === 'function' ? enc : cb; setTimeout(() => p in _files ? cb(null, _files[p]) : cb(new Error('ENOENT ' + p)), 0); },
       writeFile: (p, v, cb) => { _files[p] = v; _mtimes[p] = Date.now() + Math.random(); setTimeout(() => cb && cb(null), 0); },
@@ -237,18 +240,32 @@
   FCADE._data.global.channelsList = { forNotifications: allChans.map(c => ({ textToCompare: (c.gameid + ' ' + c.name).toLowerCase(), gameId: c.gameid, channelName: c.name, thumbnail: '' })) };
   const PER = 12;
   sc.channels = []; sc.page = 0;
-  sc.requestChannels = (page) => {
-    const list = sc.$refs.paginatedList;
-    const t = (sc.textFilter || '').toLowerCase();
+  // As in Fightcade: ONE throttled function (300 ms, the last call wins, with the last `this`) that both the search
+  // page and Discover's own question go through, and an answer that can come at any moment.
+  // ?rt= the answer takes this long (150), ?lost=n the first n answers never come, ?per= games a page
+  const RT = q.get('rt') != null ? +q.get('rt') : 150, PER2 = +q.get('per') || PER;
+  let lost = +q.get('lost') || 0;
+  const throttle = (fn, ms) => { let at = -1e9, t = 0, that, args; const run = () => { t = 0; at = performance.now(); const a = args, w = that; args = that = null; fn.apply(w, a); };
+    return function (...a) { that = this; args = a; const left = ms - (performance.now() - at); if (t) return; if (left <= 0) run(); else t = setTimeout(run, left); }; };
+  const askList = throttle(function (page) {
+    const h = this, t = (h.textFilter || '').toLowerCase(), own = h === sc;
+    window.__spy.listAsked = (window.__spy.listAsked || []).concat(own ? 'page' : 'top');
+    if (!own) window.__spy.topAsked = (window.__spy.topAsked || 0) + 1;
     let pool = allChans.filter(c => !t || c.name.toLowerCase().includes(t));
-    if (+sc.rankedFilter === 1) pool = pool.filter(c => c.ranked);
-    if (sc.systemFilter) { const sn = FCADE._data.global.filtersOptions.systems[sc.systemFilter]; pool = pool.filter(c => c.system === sn); }
-    list.fetchingData = true; sc.channels = []; sc.page = page || 0;
+    if (+h.rankedFilter === 1) pool = pool.filter(c => c.ranked);
+    if (h.systemFilter) { const sn = FCADE._data.global.filtersOptions.systems[h.systemFilter]; pool = pool.filter(c => c.system === sn); }
+    const list = h.$refs.paginatedList, n = own ? PER2 : 50, at = page || 0;
+    list.startFetching(); h.channels = []; h.page = at;
+    if (own && lost > 0) { lost--; return; }
     setTimeout(() => {
-      sc.channels = pool.slice(sc.page * PER, sc.page * PER + PER).map(c => Object.assign({}, c, { alreadyJoined: LU.channels.includes(c.name) }));
-      list.totalChannels = pool.length; list.fetchingData = false;
-    }, 150);
-  };
+      h.channels = pool.slice(at * n, at * n + n).map(c => Object.assign({}, c, { alreadyJoined: LU.channels.includes(c.name) }));
+      list.endFetching('All Games', h.channels, at, pool.length);
+    }, RT);
+  }, 300);
+  sc.$refs.paginatedList.startFetching = function () { this.fetchingData = true; };
+  sc.$refs.paginatedList.endFetching = function (title, chans, at, total) { this.totalChannels = total; this.fetchingData = false; };
+  sc.requestChannels = (page) => askList.call(sc, page);
+  sc.$options = { methods: { requestChannels: askList } };
   const joinedName = LU.channels[0];
   // the channel on screen, as Fightcade has it
   if (!FCADE.activeChannelId && joinedName && !q.get('view')) FCADE.activeChannelId = joinedName;
@@ -396,12 +413,28 @@
   await load('../emoji.js');
   await load('../fontstyle.js');
   await load('../scout.js');
+  await load('../countries.js');
   await load('../member-list.js');
   await load('../display-font.js');
   await load('../match-screens.js');
   await load('../translate.js');
   await load('../chat-extras.js');
   await load('../discover.js');
+  await load('../discover-library.js');
+  // ?art=fake: made-up pictures on the library's cases (Fightcade's don't load offline, and pictures shown around shouldn't have them)
+  if (q.get('art') === 'fake') {
+    const L = window.fightcord.modules.get('discover')._lib, memo = {};
+    L.artUrl = (rom) => {
+      if (memo[rom]) return memo[rom];
+      let h = 7; for (const ch of String(rom)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+      const c = document.createElement('canvas'); c.width = 384; c.height = 224;
+      const x = c.getContext('2d'), g = x.createLinearGradient(0, 0, 384, 224);
+      g.addColorStop(0, `hsl(${h % 360},70%,45%)`); g.addColorStop(1, `hsl(${(h >> 4) % 360},75%,22%)`);
+      x.fillStyle = g; x.fillRect(0, 0, 384, 224);
+      for (let i = 0; i < 7; i++) { x.fillStyle = `hsla(${(h >> i) % 360},80%,${40 + i * 6}%,.55)`; x.beginPath(); x.arc((h >> (i * 2)) % 384, (h >> (i + 3)) % 224, 24 + ((h >>> i) % 60), 0, 7); x.fill(); }
+      return memo[rom] = c.toDataURL('image/jpeg', .8);
+    };
+  }
   await load('../challenge-filters.js');
   await load('../stats.js');
   await load('../friends.js');
@@ -448,11 +481,14 @@
   await load('../system-logos.js');
   await load('../voice.js');
   await load('../lobbies.js');
+  await load('../lobby-tournament.js');
   await load('../dms.js');
   await load('../uploads.js');
   await load('../layout3.js');
   await load('../layout4.js');
   await load('../switcher.js');
+  await load('../backup.js');
+  await load('../saved-replays.js');
   await load('../updater.js');
   await load('../fightcord.js');
 })();

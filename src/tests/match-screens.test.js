@@ -119,3 +119,16 @@ test('the VS banner: ranked FT, casual, matchmaking, unknown', () => {
     assert.deepEqual(ms.modeOf(undefined, 'matchmaking'), { mm: true, mode: '', ft: 0 });
     assert.deepEqual(ms.modeOf(5, 'matchmaking'), { mm: true, mode: 'ranked', ft: 5 });
 });
+
+test('a result message only counts for its own set: channel, opponent and replay must fit', () => {
+    const m = { channel: 'Street Fighter III 3rd Strike (Japan)', opp: 'Zig', quark: '1793300094615-8556' };
+    const e = (o) => Object.assign({ opponent: { name: 'Zig' }, playerId: 0, scores: [3, 1], replayUrl: 'https://replay.fightcade.com/fbneo/sfiii3nr1/1793300094615-8556' }, o);
+    assert.equal(ms.isOurs(e({}), m.channel, m), true);
+    assert.equal(ms.isOurs(e({ opponent: { name: 'zig' }, replayUrl: undefined }), m.channel, m), true, 'a channel without replays');
+    assert.equal(ms.isOurs(e({}), 'Garou (NGM-2530)', m), false, 'another channel’s chat');
+    assert.equal(ms.isOurs(e({ opponent: { name: 'Bob' } }), m.channel, m), false, 'someone else');
+    assert.equal(ms.isOurs(e({ replayUrl: 'https://replay.fightcade.com/fbneo/sfiii3nr1/1793300000000-1111' }), m.channel, m), false, 'an earlier set against the same player');
+    assert.equal(ms.isOurs(null, m.channel, m), true, 'only text: the channel decides');
+    assert.equal(ms.isOurs(null, 'Garou (NGM-2530)', m), false);
+    assert.equal(ms.isOurs(e({}), '', { quark: m.quark }), true, 'nothing known about the channel or opponent');
+});

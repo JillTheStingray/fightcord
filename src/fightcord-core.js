@@ -305,7 +305,7 @@ const data = {
         const f = same.length > 1 && i >= 0 ? i / (same.length - 1) : 0.5;      // 0 = top of the band
         return { elo: Math.round(band[1] - f * (band[1] - band[0])), est: true };
     },
-    fmtElo: (e) => e ? (e.est ? '~' : '') + e.elo.toLocaleString('en-US') : '',
+    fmtElo: (e) => e ? (e.est ? '~' : '') + fmt.num(e.elo) : '',
 
     // chance to win one game (ELO expected score) and a first-to-n set built from it
     winOdds(myElo, oppElo, ft) {
@@ -519,9 +519,20 @@ function flushWatchers(sync) {
 }
 let syncWatchers = 0;
 
+// 4.3: a part of ours that redraws itself many times a second while you move through it (.fc-quiet: the game
+// library) isn't news for anyone: watchers hear about it once, after it has been still for a moment
+const QUIET_MS = 400;
+let quietTimer = 0;
+const quietChange = (r) => !!(r.target && r.target.closest && r.target.closest('.fc-quiet'));
+
 function ensureObserver() {
     if (mo || !hasDom() || !document.body) return;
-    mo = new MutationObserver(() => {
+    mo = new MutationObserver((recs) => {
+        if (recs && recs.length && recs.every(quietChange)) {
+            clearTimeout(quietTimer);
+            quietTimer = setTimeout(() => { if (!moTimer) flushWatchers(); }, QUIET_MS);
+            return;
+        }
         if (syncWatchers) flushWatchers(true);
         if (!moTimer) moTimer = setTimeout(flushWatchers, 120);
     });
@@ -554,18 +565,77 @@ function readJson(file, fallback) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fallback; }
 }
 
-function writeJsonAsync(file, value, cb) {
-    const text = JSON.stringify(value, null, 2);
+// 4.2: the files that hold your things (settings, match / rank / feed history).
+// Reading: a missing file is a fresh start, but one that is there and broken (Fightcade died in the
+// middle of a save) is set aside as <name>.bad.json, never saved over; one that can't be opened at all
+// (a virus scanner, OneDrive) is left alone for this session.
+const unread = new Set();           // files we couldn't open: not written until the next start
+const badName = (file) => file.replace(/\.json$/, '') + '.bad.json';
+function readKept(file, fallback) {
+    let text = null;
+    for (let i = 0; i < 3 && text === null; i++) {
+        try { text = fs.readFileSync(file, 'utf8'); }
+        catch (e) {
+            if (e.code === 'ENOENT') { unread.delete(file); return fallback; }
+            if (i === 2) { unread.add(file); LOG.warn('could not open', file, e.message); return fallback; }
+        }
+    }
+    unread.delete(file);
+    try { return JSON.parse(text.replace(/^\uFEFF/, '')); }
+    catch (e) {
+        LOG.warn('damaged file set aside', file, e.message);
+        try { fs.renameSync(file, badName(file)); }
+        catch (e2) { try { fs.copyFileSync(file, badName(file)); } catch (e3) { unread.add(file); } }
+        return fallback;
+    }
+}
+
+// Writing: into a temp file, flushed to the disk, then renamed over the old one, so a crash leaves
+// either the old file or the new one. One write per file at a time; the newest text waits its turn.
+const writing = new Map();          // file -> { next: { text, cbs } | null, dead }
+function writeKept(file, text, cb) {
+    if (unread.has(file)) { if (cb) cb(new Error('not opened')); return; }
+    const w = writing.get(file);
+    if (w) {
+        if (!w.next) w.next = { text, cbs: [] };
+        w.next.text = text;
+        if (cb) w.next.cbs.push(cb);
+        return;
+    }
+    const me = { next: null, dead: false };
+    writing.set(file, me);
     const tmp = file + '.tmp';
-    fs.writeFile(tmp, text, (err) => {
-        if (err) { fs.writeFile(file, text, () => cb && cb()); return; }
-        fs.rename(tmp, file, (err2) => {
+    const done = (err) => {
+        if (writing.get(file) === me) writing.delete(file);
+        if (cb) cb(err || null);
+        if (me.next) { const n = me.next; me.next = null; writeKept(file, n.text, (e) => n.cbs.forEach(f => f(e))); }
+    };
+    const direct = () => (me.dead ? done() : fs.writeFile(file, text, (e) => { fs.unlink(tmp, () => {}); done(e); }));
+    fs.open(tmp, 'w', (err, fd) => {
+        if (err) { direct(); return; }
+        fs.writeFile(fd, text, (e1) => fs.fsync(fd, () => fs.close(fd, () => {
+            if (me.dead) { fs.unlink(tmp, () => done()); return; }          // saved by writeKeptSync meanwhile
+            if (e1) { fs.unlink(tmp, () => done(e1)); return; }              // (a full disk: the old file stays)
             // a virus scanner holding the file open: write it directly instead
-            if (err2) fs.writeFile(file, text, () => { fs.unlink(tmp, () => {}); if (cb) cb(); });
-            else if (cb) cb();
-        });
+            fs.rename(tmp, file, (e2) => (e2 ? direct() : done()));
+        })));
     });
 }
+function writeKeptSync(file, text) {
+    if (unread.has(file)) return false;
+    const w = writing.get(file);
+    if (w) { w.dead = true; w.next = null; }
+    const tmp = file + '.now.tmp';
+    try {
+        const fd = fs.openSync(tmp, 'w');
+        try { fs.writeFileSync(fd, text); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+    } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* none */ } LOG.warn('save failed', file, e.message); return false; }
+    try { fs.renameSync(tmp, file); return true; }
+    catch (e) {
+        try { fs.writeFileSync(file, text); fs.unlinkSync(tmp); return true; } catch (e2) { LOG.warn('save failed', file, e2.message); return false; }
+    }
+}
+const writeJsonAsync = (file, value, cb) => writeKept(file, JSON.stringify(value, null, 2), cb);
 
 const isPlain = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
@@ -584,7 +654,7 @@ function configFor(owner) {
         const o = opts || {};
         const file = path.join(o.dir || DIR, o.file || (id + '-config.json'));
         const defs = defaults || {};
-        let saved = readJson(file, null);
+        let saved = readKept(file, null);
         const version = o.version || 0;
         if (saved && version && (+saved._v || 0) < version && typeof o.migrate === 'function') {
             try { saved = o.migrate(saved, +saved._v || 0) || saved; } catch (e) { fault(owner, e, 'config migrate ' + id); }
@@ -602,7 +672,7 @@ function configFor(owner) {
                 clearTimeout(store._timer);
                 store._timer = 0;
                 if (version) store.data._v = version;
-                if (sync) { try { fs.writeFileSync(file, JSON.stringify(store.data, null, 2)); } catch (e) { LOG.warn('save failed', file, e.message); } }
+                if (sync) writeKeptSync(file, JSON.stringify(store.data, null, 2));
                 else writeJsonAsync(file, store.data);
             },
             set(k, v) { store.data[k] = v; store.save(); },
@@ -614,7 +684,7 @@ function configFor(owner) {
                 store.save();
             },
             reload() {
-                const fresh = readJson(file, null);
+                const fresh = readKept(file, null);
                 Object.keys(store.data).forEach(k => { delete store.data[k]; });
                 Object.assign(store.data, mergeDefaults(defs, fresh));
                 notify();
@@ -637,11 +707,13 @@ function flushStores() {
 }
 
 // every settings file Fightcord has (registered or not), for backup / restore
-function exportAll() {
+// 4.2: with history = also your match, rank and feed history (the backups; never a shared setup code)
+const HISTORY_FILES = ['match-history.json', 'rank-history.json', 'feed-history.json'];
+function exportAll(history) {
     flushStores();
     const out = { fightcord: CORE_API, at: new Date().toISOString(), files: {} };
     let names = [];
-    try { names = fs.readdirSync(DIR).filter(f => /-config\.json$/.test(f)); } catch (e) { /* none */ }
+    try { names = fs.readdirSync(DIR).filter(f => /-config\.json$/.test(f) || (history && HISTORY_FILES.includes(f))); } catch (e) { /* none */ }
     names.forEach(f => { const v = readJson(path.join(DIR, f), null); if (v) out.files[f] = v; });
     return out;
 }
@@ -650,11 +722,42 @@ function importAll(backup) {
     if (!backup || !isPlain(backup.files)) throw new Error('not a Fightcord settings backup');
     let n = 0;
     Object.keys(backup.files).forEach(f => {
-        if (!/^[a-z0-9_.-]+-config\.json$/i.test(f)) return;          // only our own files
-        try { fs.writeFileSync(path.join(DIR, f), JSON.stringify(backup.files[f], null, 2)); n++; } catch (e) { LOG.warn('restore', f, e.message); }
+        const hist = HISTORY_FILES.includes(f);
+        if (!hist && !/^[a-z0-9_.-]+-config\.json$/i.test(f)) return;          // only our own files
+        if (!backup.files[f] || typeof backup.files[f] !== 'object') return;
+        unread.delete(path.join(DIR, f));
+        if (writeKeptSync(path.join(DIR, f), hist ? JSON.stringify(backup.files[f]) : JSON.stringify(backup.files[f], null, 2))) n++;
+        if (f === 'match-history.json') { clearTimeout(historyTimer); historyTimer = 0; historyCache = null; historyMtime = 0; }
         stores.forEach(s => { if (path.basename(s.file) === f) s.reload(); });
     });
     emit('config:restored', { files: n });
+    return n;
+}
+
+// 4.2: a restore waits for the next start. Done while Fightcade runs, everything still in memory would be
+// saved right over it. undo: where to keep how things were (the full path of a new file).
+const RESTORE_FILE = 'fightcord-restore.json';
+function queueRestore(backup, undo) {
+    if (!backup || !isPlain(backup.files) || !Object.keys(backup.files).some(f => /-config\.json$/.test(f) || HISTORY_FILES.includes(f))) throw new Error('not a Fightcord settings backup');
+    if (!writeKeptSync(path.join(DIR, RESTORE_FILE), JSON.stringify({ undo: undo || '', at: Date.now(), backup }))) throw new Error('could not save it');
+}
+function pendingRestore() {
+    try { fs.accessSync(path.join(DIR, RESTORE_FILE)); return true; } catch (e) { return false; }
+}
+function cancelRestore() { try { fs.unlinkSync(path.join(DIR, RESTORE_FILE)); } catch (e) { /* none */ } }
+// at the very start, before anything reads its settings. Cut short halfway, it runs again next time.
+function applyRestore() {
+    if (!pendingRestore()) return 0;
+    const file = path.join(DIR, RESTORE_FILE);
+    const p = readKept(file, null);
+    if (!p || !p.backup) { cancelRestore(); return 0; }
+    let n = 0;
+    try {
+        if (p.undo) { fs.mkdirSync(path.dirname(p.undo), { recursive: true }); try { fs.accessSync(p.undo); } catch (e) { writeKeptSync(p.undo, JSON.stringify(exportAll(true))); } }
+        n = importAll(p.backup);
+        LOG('restored a backup:', n, 'files');
+    } catch (e) { LOG.warn('restore failed', e.message); }
+    cancelRestore();
     return n;
 }
 
@@ -670,6 +773,11 @@ const files = {
         });
     },
     remove(name) { return new Promise(res => fs.unlink(path.join(DIR, name), () => res())); },
+    // your own data as JSON: a damaged file is set aside, saves can't be cut in half (4.2)
+    readKept: (name, fallback) => readKept(path.join(DIR, name), fallback),
+    saveKept: (name, value, cb) => writeKept(path.join(DIR, name), JSON.stringify(value), cb),
+    saveKeptSync: (name, value) => writeKeptSync(path.join(DIR, name), JSON.stringify(value)),
+    saveAt: (full, text, cb) => writeKept(full, text, cb),
     list(sub, re) {
         try { return fs.readdirSync(path.join(DIR, sub || '')).filter(f => !re || re.test(f)).sort((a, b) => a.localeCompare(b)); }
         catch (e) { return []; }
@@ -1543,15 +1651,15 @@ let historyCache = null, historyMtime = 0, historyChecked = 0, historyTimer = 0;
 const historyFile = () => path.join(DIR, 'match-history.json');
 
 function loadHistory() {
-    const t = now();
+    const t = now(), had = historyCache;
     // another writer (an old plugin) may have changed it: re-read when the file is newer
-    if (historyCache && !historyTimer && t - historyChecked > 2000) {
+    if (historyCache && !historyTimer && !writing.has(historyFile()) && t - historyChecked > 2000) {
         historyChecked = t;
         try { if (fs.statSync(historyFile()).mtimeMs > historyMtime + 1) historyCache = null; } catch (e) { /* no file */ }
     }
     if (historyCache) return historyCache;
-    let h = readJson(historyFile(), null);
-    if (!h || !Array.isArray(h.sets)) h = { v: 2, sets: [] };
+    let h = readKept(historyFile(), null);
+    if (!h || !Array.isArray(h.sets)) h = had || { v: 2, sets: [] };          // (unreadable now: what we had is still right)
     historyCache = h;
     try { historyMtime = fs.statSync(historyFile()).mtimeMs; } catch (e) { historyMtime = 0; }
     historyChecked = t;
@@ -1564,11 +1672,9 @@ function saveHistoryNow(sync) {
     if (!historyCache) return;
     historyCache.v = 2;
     const done = () => { try { historyMtime = fs.statSync(historyFile()).mtimeMs; } catch (e) { /* ignore */ } };
-    if (sync) { try { fs.writeFileSync(historyFile(), JSON.stringify(historyCache)); done(); } catch (e) { LOG.warn('history save failed', e.message); } }
-    else {
-        const text = JSON.stringify(historyCache);
-        fs.writeFile(historyFile(), text, (e) => { if (e) LOG.warn('history save failed', e.message); done(); });
-    }
+    const text = JSON.stringify(historyCache);
+    if (sync) { if (writeKeptSync(historyFile(), text)) done(); }
+    else writeKept(historyFile(), text, (e) => { if (e) LOG.warn('history save failed', e.message); else done(); });
 }
 
 function saveHistory() {
@@ -1732,6 +1838,8 @@ const ICONS = {
     pad: '<rect x="2" y="6" width="20" height="12" rx="6"/><path d="M6.5 12h4M8.5 10v4"/><circle cx="15.5" cy="11" r=".6"/><circle cx="18" cy="13.5" r=".6"/>',
     star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
     chart: '<path d="M3 21h18M6 17v-5M11 17V6M16 17v-8M20.5 17v-3"/>',
+    poll: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9h4M7 12h10M7 15h7"/>',
+    bracket: '<path d="M4 5h6v14H4M10 12h10"/>',
     trend: '<path d="M3 17l6-6 4 4 8-8"/><path d="M15 7h6v6"/>',
     sword: '<path d="M14.5 17.5 3 6V3h3l11.5 11.5M13 19l6-6M16 16l4 4M19 21l2-2"/>',
     users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.2a6 6 0 0 1 3.5 5.8"/>',
@@ -1950,8 +2058,10 @@ html.fc-subtle { --fc-fast: .08s; --fc-med: .12s; --fc-slow: .18s; --fc-move: 0;
 .fc-btn[disabled]:hover { filter: none; }
 /* 3.9: keyboard focus (Tab) shows where you are; a mouse click doesn't */
 .fc-btn:focus { outline: none; }
-.fc-btn:focus-visible, .fc-chip[data-act]:focus-visible, .fc-select:focus-visible, [data-act][tabindex]:focus-visible, [role="button"]:focus-visible {
-  outline: 2px solid var(--fc-accent); outline-offset: 2px; }
+/* (4.2: html.fc-keys instead of :focus-visible, which Chromium 80 doesn't know -- it drops the whole rule) */
+[data-fc-key]:focus { outline: none; }
+html.fc-keys .fc-btn:focus, html.fc-keys .fc-select:focus, html.fc-keys [data-fc-key]:focus, html.fc-keys [role="button"]:focus, html.fc-keys .fc-switch input:focus + * {
+  outline: 2px solid var(--fc-accent) !important; outline-offset: 2px; }
 /* an input with something wrong in it (class fc-bad, or aria-invalid) */
 .fc-input.fc-bad, .fc-input[aria-invalid="true"], .fc-select.fc-bad { box-shadow: inset 0 0 0 1px var(--fc-danger) !important; }
 .fc-input.fc-bad:focus, .fc-input[aria-invalid="true"]:focus { box-shadow: inset 0 0 0 2px var(--fc-danger) !important; }
@@ -2093,6 +2203,7 @@ html.fcd-browse .fc-page { left: calc(var(--fcd-left, 72px) + 232px); }
 .fc-page-h { flex: none; display: flex; align-items: center; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--fc-divider); box-shadow: var(--fc-elev-0); }
 .fc-page-h .t { display: flex; align-items: center; font: 600 var(--fc-fs-lg)/1 var(--fc-font); color: var(--fc-head); }
 .fc-page-h .t > .fc-ic { margin-right: 8px; color: var(--fc-muted); }
+.fc-page.bare > .fc-page-h { display: none; }
 .fc-page-h .tools { display: flex; align-items: center; margin-left: auto; }
 .fc-page-h .tools > * + * { margin-left: 8px; }
 .fc-page-b { flex: 1; min-height: 0; overflow: auto; padding: 16px 24px 32px; }
@@ -2135,7 +2246,10 @@ html.fcd-browse .fc-page { left: calc(var(--fcd-left, 72px) + 232px); }
     transition: filter var(--fc-fast) ease; }
 .fc-chart-bars .col:hover .bar { filter: brightness(1.15); }
 .fc-chart-bars .v { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); padding-bottom: 3px; font-weight: 700; color: var(--fc-head); white-space: nowrap; }
-.fc-chart-bars .l { margin-top: 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fc-chart-bars .l { margin-top: 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fc-text); font-size: var(--fc-fs-sm); }
+.fc-chart-bars .s { margin-top: 1px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fc-muted); font-size: var(--fc-fs-xs); }
+.fc-chart-bars.mid .track::before { content: ''; position: absolute; left: 0; right: -8px; bottom: calc((100% - 18px) * var(--mid)); border-top: 1px dashed var(--fc-muted); opacity: .45; }
+.fc-chart-bars.mid .col:last-child .track::before { right: 0; }
 
 /* card building blocks (ui.cardHead / ui.stats / ui.warn), 2.13; the Discord 2025 pop-out look, 3.2 */
 .fc-ch { position: relative; }
@@ -2222,6 +2336,74 @@ function ensureStyle() {
     st.id = 'fcCoreStyle';
     st.textContent = STYLE;
     (document.head || document.documentElement).appendChild(st);
+}
+
+// 4.2: Fightcord's own buttons, tabs and rows by keyboard. Most are plain spans with a click handler, so this
+// makes them reachable (Tab) and works them with Enter / Space. Left out on purpose: the member list (hundreds
+// of stops; Ctrl+K finds a player) and what's inside chat messages. html.fc-keys shows the outline, only
+// while the keyboard is what you're using.
+const KEY_SEL = ['[data-act]:not([data-act=""])', '[data-l4]', '[data-l3]:not(div)', '[data-dmx]', '[data-dm]', '.fc-tab', '.fcordSide .item', '.fcsSeg > span', '.fclbCh', '.fclbNext',
+    '.fcdNavItem', '.fcdPCard', '.fcm-seg', '.dcSwatch', '.dcPreset', '.channelItemWrapper .channelItem', '#fclbRail > *:not(.fclbSep)'];
+const KEY_NEW = KEY_SEL.map(s => s + ':not([data-fc-key])').join(',');
+const KEY_SKIP = '.usersListWrapper, .chatContent, .fclbLog, .fclbMem, .fclbTb, [contenteditable], label';
+const KEY_OWN = /^(BUTTON|INPUT|TEXTAREA|SELECT|A|SUMMARY|LABEL|OPTION|FORM)$/;
+function markKeys() {
+    document.querySelectorAll(KEY_NEW).forEach(el => {
+        const own = KEY_OWN.test(el.tagName) && (el.tagName !== 'A' || el.hasAttribute('href'));
+        // (a mark is written once per element, so this stays cheap however often the page changes)
+        const skip = own || !!el.closest(KEY_SKIP);
+        el.setAttribute('data-fc-key', skip ? '0' : '1');
+        if (!skip && !el.hasAttribute('tabindex')) el.setAttribute('tabindex', '0');
+        if (!skip && !el.hasAttribute('role')) el.setAttribute('role', el.classList.contains('fc-tab') ? 'tab' : 'button');
+        if (!el.hasAttribute('aria-label') && !el.textContent.trim()) {
+            const t = el.title || el.getAttribute('data-tip') || (el.querySelector('[title]') || {}).title || '';
+            if (t) el.setAttribute('aria-label', t);
+        }
+    });
+}
+// a key press on one of them -> its click; anything typed elsewhere is none of our business
+function keyClick(e) {
+    if (e.key === 'Tab') { document.documentElement.classList.add('fc-keys'); return; }
+    if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return;
+    const el = e.target;
+    if (!el || el !== document.activeElement || !el.getAttribute || el.getAttribute('data-fc-key') !== '1') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.repeat) return;
+    // the list it's in is often drawn again by its own click: stay on the same row
+    const same = el.tagName + [...el.attributes].filter(a => /^data-/.test(a.name) && a.name !== 'data-fc-key').map(a => '[' + a.name + '=' + JSON.stringify(a.value) + ']').join('');
+    const cls = el.classList[0];
+    el.click();
+    setTimeout(() => {
+        if (el.isConnected || document.activeElement !== document.body || same === el.tagName) return;
+        markKeys();
+        try { const again = [...document.querySelectorAll(same)].find(x => x.offsetWidth && x.classList[0] === cls); if (again) again.focus(); } catch (err) { /* a value a selector can't hold */ }
+    }, 60);
+}
+// Tab with something over the page: a window keeps it inside; with a Fightcord page open (a DM, a lobby, Your
+// stats) it skips the channel hidden behind. (After everyone else had the key: the emoji list takes Tab too.)
+const TAB_SEL = 'input, button, select, textarea, summary, a[href], [tabindex="0"]';
+const shows = (m) => { const s = m.offsetWidth && getComputedStyle(m); return !!s && s.visibility !== 'hidden'; };
+function onTab(e) {
+    if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+    // (the settings window stays on the page while it's closed, just invisible)
+    const top = [...document.querySelectorAll('.fc-mask, #fcordModal')].filter(m => shows(m) && !m.classList.contains('fc-out') && +getComputedStyle(m).opacity > 0).pop();
+    const page = !top && [...document.querySelectorAll('.fc-page')].filter(m => shows(m) && !m.classList.contains('fc-out')).pop();
+    if (!top && !page) return;
+    const list = [...(top || document).querySelectorAll(TAB_SEL)].filter(x => shows(x) && !x.disabled && x.tabIndex >= 0 &&
+        (top || page.contains(x) || !!x.closest('.mainToolbar, #l3Panel, #l3Top, .l3Btn')));
+    if (!list.length) return;
+    const at = list.indexOf(document.activeElement);
+    const next = at < 0 ? (page ? list.find(x => page.contains(x)) || list[0] : list[0]) : list[(at + (e.shiftKey ? -1 : 1) + list.length) % list.length];
+    e.preventDefault();
+    next.focus();
+}
+function startKeys() {
+    document.documentElement.classList.remove('fc-keys');
+    window.addEventListener('keydown', keyClick, true);
+    window.addEventListener('keydown', onTab);
+    window.addEventListener('mousedown', () => document.documentElement.classList.remove('fc-keys'), true);
+    watchFor(CORE)(markKeys);
 }
 
 // Layers (popovers, modals, pages) close on Esc, topmost first (Fightcade handles keyup).
@@ -2439,6 +2621,10 @@ const ui = {
         if (coreStore && coreStore.data.dnd && !(p.actions || []).length && !p.urgent) return { close() {} };
         let host = document.getElementById('fcToasts');
         if (!host) { host = document.createElement('div'); host.id = 'fcToasts'; host.className = 'fc-toasts'; document.body.appendChild(host); }
+        // above the message box you're typing in (4.2: they used to sit on its buttons)
+        const box = [...document.querySelectorAll('.fc-page:not(.fc-out) .fclbFoot, .channelWrapper:not([style*="none"]) .chatInput')].find(b => b.offsetWidth && b.offsetHeight);
+        const br = box && box.getBoundingClientRect();
+        host.style.bottom = (br && br.bottom > window.innerHeight - 40 ? Math.round(window.innerHeight - br.top) + 12 : 24) + 'px';
         // the same toast again: bump it instead of stacking copies
         const key = title + '|' + (p.sub || '');
         const old = [...host.children].find(t => t.__fcKey === key);
@@ -2596,7 +2782,8 @@ const ui = {
         if (existing && existing.__fcPage) { existing.__fcPage.refresh(); return existing.__fcPage; }
         const el = document.createElement('div');
         el.id = 'fcPage-' + id;
-        el.className = 'fc-page' + (p.cls ? ' ' + p.cls : '');
+        // bare: the page draws its own header (the title is still there to read, for the window's title bar)
+        el.className = 'fc-page' + (p.bare ? ' bare' : '') + (p.cls ? ' ' + p.cls : '');
         el.innerHTML = `<div class="fc-page-h"><span class="t">${p.icon ? ui.icon(p.icon) : ''}<span class="tt">${fmt.esc(tr(p.title || ''))}</span></span>` +
             `<span class="tools">${p.tools || ''}${ui.btn('', { kind: 'ghost', icon: 'close', act: 'close', title: tr('Close (Esc)') })}</span></div><div class="fc-page-b"></div>`;
         const body = el.querySelector('.fc-page-b');
@@ -2667,12 +2854,12 @@ const ui = {
         bars(bars, o) {
             const p = Object.assign({ h: 160, values: true }, o || {});
             const max = p.max != null ? p.max : Math.max(1, ...bars.map(b => +b.value || 0));
-            return `<div class="fc-chart fc-chart-bars" style="height:${p.h}px">` + bars.map(b => {
+            return `<div class="fc-chart fc-chart-bars${p.mid != null ? ' mid' : ''}" style="height:${p.h}px${p.mid != null ? ';--mid:' + (p.mid / max).toFixed(3) : ''}">` + bars.map(b => {
                 const v = Math.max(0, Math.min(max, +b.value || 0));
                 return `<div class="col"${b.title ? ` title="${fmt.esc(b.title)}"` : ''}><div class="track">` +
                     `<i class="bar" style="height:${(v / max * 100).toFixed(1)}%${b.color ? ';--c:' + b.color : ''}">` +
                     (p.values && b.text != null ? `<b class="v">${fmt.esc(b.text)}</b>` : '') + '</i></div>' +
-                    (b.label != null ? `<span class="l">${fmt.esc(b.label)}</span>` : '') + '</div>';
+                    (b.label != null ? `<span class="l">${fmt.esc(b.label)}</span>` : '') + (b.sub != null ? `<span class="s">${fmt.esc(b.sub)}</span>` : '') + '</div>';
             }).join('') + '</div>';
         }
     },
@@ -3154,6 +3341,9 @@ function api_for(owner) {
     const config = configFor(owner);
     config.exportAll = exportAll;
     config.importAll = importAll;
+    config.queueRestore = queueRestore;
+    config.pendingRestore = pendingRestore;
+    config.cancelRestore = cancelRestore;
     config.flush = flushStores;
     const watch = watchFor(owner);
     const appScoped = Object.assign(Object.create(app), { watch: appWatchFor(owner) });
@@ -3244,6 +3434,7 @@ function boot(fcade, opts) {
     bootInfo.at = now();
     bootInfo.version = o.version || readJson(path.join(DIR, 'fightcord.json'), {}).version || '';
     safeMode = !!o.safe;
+    bootInfo.restored = applyRestore();
     coreStore = configFor(CORE)('fightcord-core', { animations: true, sfxVolume: 0.6, debugLog: false, profile: 'full', myElo: {}, lang: 'auto', dnd: false });
     // the language, before any module starts (the harness can force one: opts.lang)
     setLang(o.lang || pickLang(coreStore.data.lang));
@@ -3257,10 +3448,12 @@ function boot(fcade, opts) {
         ensureStyle();
         window.fightcord = fc;
         window.addEventListener('beforeunload', flushStores);
+        startKeys();
         if (safeMode) setTimeout(() => ui.toast(tr('Fightcord is in safe mode'), {
             sub: tr('Only the settings are on. Restart Fightcade to start normally.'), kind: 'warning', icon: 'shield', ms: 12000
         }), 1500);
     }
+    if (hasDom() && bootInfo.restored) setTimeout(() => ui.toast(tr('Your backup is restored'), { sub: tr('How things were before is in the list too, in case you want it back.'), kind: 'success', icon: 'check', ms: 10000 }), 2500);
     LOG('core ready' + (safeMode ? ' (safe mode)' : ''));
     return fc;
 }
@@ -3275,8 +3468,9 @@ module.exports._test = {
     settingsApi: () => settingsFor(CORE),
     valueText: (f, v) => valueText(f, v),
     fmt, data, sound, history, emu, api, apiState, modules, makeOwner, fault, guard, emit, eventsFor, configFor, tickFor, runTasks, tasks,
-    exportAll, importAll, flushStores, inChain, installChallengeHook, hooksFor, diag, diagText, ui, elo, recordElo, boot, tr, setLang, pickLang, N_,
-    setDir(d) { DIR = d; historyCache = null; emuAt = 0; stores.clear(); },
+    exportAll, importAll, queueRestore, pendingRestore, applyRestore, flushStores, inChain, installChallengeHook, hooksFor, diag, diagText, ui, elo, recordElo, boot, tr, setLang, pickLang, N_,
+    readKept, writeKept, writeKeptSync, files,
+    setDir(d) { DIR = d; historyCache = null; historyMtime = 0; emuAt = 0; stores.clear(); unread.clear(); },
     setRoot(r) { FCADE = r; },
     reset() { mods.clear(); order.length = 0; chHandlers.length = 0; chActive = null; tasks.clear(); }
 };

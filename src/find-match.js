@@ -288,7 +288,7 @@ const CSS = `
 .fcfmOdds { min-width: 30px; text-align: right; font-variant-numeric: tabular-nums; }
 .fcfmRow .fc-btn { flex: none; margin-left: 8px; transition: background var(--fc-fast) ease; }
 /* one green button at a time: the row you point at (a wall of green buttons reads as noise) */
-.fcfmRow:hover .fc-btn, .fcfmRow .fc-btn:focus-visible { background: var(--fc-success); color: #fff; }
+.fcfmRow:hover .fc-btn, html.fc-keys .fcfmRow .fc-btn:focus { background: var(--fc-success); color: #fff; }
 .fcfmWiden { display: flex; justify-content: center; margin-top: 4px; }
 /* 3.8.1: ranked or casual only */
 .fcfmMeta > i { flex: 0 1 auto; min-width: 0; max-width: 100%; box-sizing: border-box; overflow: hidden; text-overflow: ellipsis; margin-right: 6px; padding: 0 5px; border-radius: var(--fc-r1); font: 700 var(--fc-fs-2xs)/16px var(--fc-font); font-style: normal; letter-spacing: .02em; text-transform: uppercase; }
@@ -330,6 +330,8 @@ function start(f) {
 
 const api = {
     open: (anchor) => open(anchor),
+    // (the pop-up only: a search that's on keeps going)
+    closePop() { if (pop) pop.close(); },
     candidates: (users, o) => candidates(users, o),
     _list: () => { const c = context(); return c ? list(c) : []; },
     _context: () => mmCtx(context()),

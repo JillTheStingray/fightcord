@@ -157,6 +157,11 @@ const NEWS = [
         ['palette', N_('Fightcord’s own look'), N_('Sharper panels, the broadcast font for titles and big numbers, and a new Arena look in steel and gold. Settings → Appearance → Layout still has 3.0 and Classic.')],
         ['target', N_('Combo trials for 3rd Strike'), N_('Build a combo from your character’s moves or record it, practise it in training mode with the steps on screen, and share it in the Community list. Show me plays it once first.')],
         ['bell', N_('A sound when you reach a goal'), N_('The 3rd Strike Online Edition sound, from your own copy of the game.')]
+    ] },
+    { v: '4.3', title: 'Fightcord 4.3', items: [
+        ['home', N_('Discover is a game library'), N_('Your games stand in a line as big cases, like on a console. Left and right move along the line, up and down change the row: popular games, live matches, friends, rivals, events and every genre.')],
+        ['pad', N_('Use your controller or stick'), N_('Move, join and find a match with the pad you play on. Only in Discover, and never during a match.')],
+        ['gear', N_('Liked the cards better?'), N_('Settings → Search tab puts them back. Menu sounds and the game art behind the page can be switched off there too.')]
     ] }
 ];
 

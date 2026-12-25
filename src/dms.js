@@ -661,7 +661,7 @@ const muteText = (d) => (d.mute === -1 ? T('Muted') : T('Muted until {time}', { 
 function homeTopHtml() {
     const tabs = [['online', N_('Online')], ['all', N_('All')], ['pending', N_('Pending'), cfg.in.length || null], ['blocked', N_('Blocked')]];
     return `<span class="ti">${fc.ui.icon('users')}<b>${E(T('Friends'))}</b></span><span class="fcdmTabs">${fc.ui.tabs(tabs, homeTab === 'reqs' || homeTab === 'add' ? '' : homeTab)}</span>` +
-        `<span class="tl">${fc.ui.btn('Add friend', { kind: homeTab === 'add' ? 'ghost' : 'success', size: 'sm', icon: 'userPlus', act: 'none', attrs: 'data-dmx="add"' })}</span>`;
+        `<span class="tl">${fc.ui.btn('Add friend', { kind: homeTab === 'add' ? 'ghost' : 'success', size: 'sm', icon: 'userPlus', act: 'none', title: N_('Add friend'), attrs: 'data-dmx="add"' })}</span>`;
 }
 
 function friendRow(f) {
@@ -748,9 +748,10 @@ function blockedHtml() {
 
 // the Friends view's right column: who's playing right now
 function activeHtml() {
-    const busy = cfg.friends.map(f => ({ f, u: fc.app.userInfo(f.n) })).filter(x => x.u && x.u.playing && x.u.playing.quarkId);
-    return `<div class="fcdmAct"><h3>${E(T('Active now'))}</h3>` + (busy.length ? busy.map(({ f, u }) => `<div class="fcdmCard" data-pk="${E(f.pk)}">${avatarOf(f.n, f.g, 32, 'playing')}` +
-        `<span class="tx"><b>${E(f.n)}</b><small>${E(T('In a match'))}${u.playing.opp ? ' vs ' + E(u.playing.opp) : ''}</small></span></div>`).join('')
+    // (4.2: the list's own status, so a friend playing in a channel you're not in shows too)
+    const busy = cfg.friends.map(f => ({ f, st: statusFor(f.pk, f.n) })).filter(x => x.st.st === 'playing');
+    return `<div class="fcdmAct"><h3>${E(T('Active now'))}</h3>` + (busy.length ? busy.map(({ f, st }) => `<div class="fcdmCard" data-pk="${E(f.pk)}">${avatarOf(f.n, f.g, 32, 'playing')}` +
+        `<span class="tx"><b>${E(f.n)}</b><small>${E(st.sub)}</small></span></div>`).join('')
         : `<div class="fcdmQuiet"><b>${E(T('It’s quiet for now…'))}</b><small>${E(T('When a friend starts a match, it shows up here.'))}</small></div>`) + '</div>';
 }
 
@@ -1103,9 +1104,14 @@ const CSS = `
 .fcdmRow .x:hover { color: var(--fc-head); }
 .fcdmRow .x .fc-ic { width: 16px; height: 16px; }
 .fcdmNone { margin: 8px 18px; color: var(--fc-muted); font: var(--fc-fs-ui)/1.4 var(--fc-font); }
-.fcdmTabs { flex: 1; min-width: 0; margin-left: 12px; padding-left: 4px; border-left: 1px solid var(--fc-divider); }
+.fcdmTabs { flex: 1 1 auto; min-width: 0; overflow: hidden; margin-left: 12px; padding-left: 4px; border-left: 1px solid var(--fc-divider); }
 .fcdmTabs .fc-tabs { border-bottom: 0; }
-.fcdmTabs .fc-tab { margin: 0 0 0 12px; }
+.fcdmTabs .fc-tab { margin: 0 0 0 12px; white-space: nowrap; }
+@media (max-width: 1150px) {
+    .fclbDmPage .fclbTop .fc-btn { font-size: 0; padding: 0 8px; } .fclbDmPage .fclbTop .fc-btn .fc-ic { margin: 0; }
+    .fclbDmPage .fclbTop .ti:not(.dm) { display: none; } .fcdmTabs { margin-left: 0; border-left: 0; }
+}
+@media (max-width: 1300px) { .fclbDmPage .fclbTop .ti b { display: none; } .fclbDmPage .fclbTop .ti.dm b { display: inline; } .fcdmTabs .fc-tab { margin-left: 6px; } }
 .fclbDmPage .fclbPane { padding: 8px 20px 16px 30px; }
 .fcdmH { margin: 16px 0 8px; color: var(--fc-muted); font: 600 var(--fc-fs-sm)/1 var(--fc-font); letter-spacing: .02em; text-transform: uppercase; }
 .fcdmNote { margin: 0 0 8px; color: var(--fc-muted); font: var(--fc-fs-ui)/1.45 var(--fc-font); }
@@ -1144,6 +1150,7 @@ const CSS = `
 .fcdmAddMsg.bad { color: var(--fc-danger, #f23f43); }
 .fcdmAdd .fcdmNote { margin-top: 18px; }
 .fclbDmPage .fclbMem { width: 340px; padding: 0; }
+@media (max-width: 1150px) { .fclbDmPage .fclbMem { width: 232px; } }
 .fcdmAct { padding: 16px; }
 .fcdmAct h3 { margin: 0 0 14px; color: var(--fc-head); font: 800 var(--fc-fs-xl)/1.2 var(--fc-font); }
 .fcdmQuiet { padding: 16px 8px; text-align: center; }

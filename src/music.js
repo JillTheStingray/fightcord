@@ -223,7 +223,7 @@ function listHtml() {
 function render(el) {
     const sw = (key, label, hint) => `<label class="fc-field"><span class="fc-field-text"><b>${E(T(label))}</b>${hint ? `<small>${E(T(hint))}</small>` : ''}</span>` +
         `<input type="checkbox" class="fc-switch-in" data-opt="${key}"${config[key] ? ' checked' : ''}><i class="fc-switch"></i></label>`;
-    el.innerHTML = `<div class="fc-set-title">${E(T('Background music'))} <small>— ${E(T('loops in the lobby · /music in chat'))}</small></div>
+    el.innerHTML = `<div class="fc-set-title">${E(T('Background music'))} <small>${E(T('loops in the lobby · /music in chat'))}</small></div>
         ${sw('enabled', N_('Play background music'))}
         ${sw('pauseInMatch', N_('Pause during matches'), N_('Fades back in after'))}
         <div class="fc-field"><span class="fc-field-text"><b>${E(T('Volume'))}</b></span>

@@ -2,7 +2,7 @@
  * Fightcord Discover
  *
  * The game browser (search tab), laid out like Discord's Discover page:
- *   - a category sidebar: Home, Your games, Favourites, every genre and system
+ *   - a category sidebar: Home, Your games, Favorites, every genre and system
  *   - a Spotlight carousel of the most played games, with the search box on top
  *   - instant search: results drop down while you type ("3s", "kof98" work)
  *   - scrolling rows of cards that tilt toward the mouse and show Join / Fav
@@ -33,6 +33,11 @@ const DEFAULTS = {
     rivalsRow: true,       // "Rivals online": people you've played lately who are free
     eventsRow: true,       // "Events this week"
     tilt: true,            // 3D tilt, glare and the ambient glow
+    look: 'auto',          // 4.3: 'library' (a line of game cases, discover-library.js), 'cards' (rows of cards), 'auto' = library in the 4.0 layout
+    listAs: 'line',        // the library's favorites / genres / search: 'line' or 'grid'
+    pad: true,             // browse it with a controller or arcade stick
+    libSounds: true,       // soft menu sounds
+    libArt: true,          // the picked game's picture behind the page
     animations: true
 };
 const LOG = (...a) => fc.log(...a);
@@ -42,12 +47,22 @@ const esc = (s) => fc.fmt.esc(s);
 const T = (s, v) => fc.t(s, v);
 T.plural = (n, one, many, v) => fc.t.plural(n, one, many, v);
 const ET = (s, v) => fc.fmt.esc(fc.t(s, v));
+const gamesText = (n) => T.plural(n, '{n} game', '{n} games', { n: fc.fmt.num(n) });
 const N_ = (s) => s;
 // genres (Fightcade's own names), translated where shown: N_('Fighter') N_("Beat 'em Up") N_('Shooter') N_('Platform') N_('Puzzle')
 // N_('Sports') N_('Driving') N_('Maze') N_('Quiz') N_('Rhythm') N_('Casino') N_('Tabletop') N_('Ball & Paddle') N_('Climbing')
 // N_('Multiplay') N_('Misc.') N_('Electromechanical') N_('Whac-A-Mole')
 
 const shortName = (full) => String(full || '').replace(/\s*\([^)]*\)\s*$/, '');
+// 4.2: the name on a card, without the set details behind it: "(Japan 990512, NO CD)", "[Missing Graphics...]".
+// Two versions of one game side by side keep theirs, or you couldn't tell them apart.
+const bareName = (full) => String(full || '').replace(/(\s*(\([^()]*\)|\[[^\[\]]*\]))+\s*$/, '') || String(full || '');
+function cardNames(fulls) {
+    const n = {}, out = {};
+    new Set(fulls).forEach(f => { const k = bareName(f).toLowerCase(); n[k] = (n[k] || 0) + 1; });
+    fulls.forEach(f => { out[f] = n[bareName(f).toLowerCase()] > 1 ? String(f || '') : bareName(f); });
+    return out;
+}
 
 function initials(name) {
     const words = name.replace(/\s*[\(\[].*$/, '').replace(/[:\-–]/g, ' ').split(/\s+/).filter(Boolean);
@@ -184,8 +199,8 @@ function favBlock(ch) {
     if (isFavName(ch.name)) return '';
     const lu = localUser();
     const max = lu.perks && lu.perks.maxNumFavorites;
-    if (max != null && (lu.favoritesChannels || []).length >= max) return T('Favourites full');
-    if (ch.owner) return T('Lobbies can’t be favourited');
+    if (max != null && (lu.favoritesChannels || []).length >= max) return T('Favorites full');
+    if (ch.owner) return T('Lobbies can’t be favorited');
     return '';
 }
 
@@ -529,6 +544,7 @@ html.fcd-on .welcomeListWrapper .welcomeListGridBig::-webkit-scrollbar,
 html.fcd-on #fcdYours .fcdYoursGrid::-webkit-scrollbar,
 html.fcd-on #fcdLive .fcdYoursGrid::-webkit-scrollbar { height: 0; display: none; }
 html.fcd-on .welcomeListWrapper .gridWrapper { margin: 0; scroll-snap-align: start; }
+html.fcd-on.fcd-ev .welcomeListWrapper[data-fcd-row="ev"] { display: none; }
 html.fcd-on .welcomeListWrapper[data-fcd-row="cat"] .welcomeListGrid,
 html.fcd-on .welcomeListWrapper[data-fcd-row="cat"] .welcomeListGridBig { grid-auto-columns: var(--fcd-col, 176px); }
 
@@ -989,6 +1005,8 @@ html.fcd-own-results #fcdResults { display: block; }
     display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); grid-gap: 16px; padding: 10px 24px 16px;
 }
 .fcdResEmpty { padding: 48px 32px; text-align: center; color: var(--dc-muted, #949ba4); font-size: var(--fc-fs-lg); }
+.fcdResEmpty .again { margin-top: 16px; }
+html.dc-wall .fcdResEmpty, html.dc-wall .fcdResEmpty .emoji { color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.65); }
 .fcdResEmpty .emoji { font-family: monospace; font-size: var(--fc-fs-2xl); margin-bottom: 12px; color: var(--dc-text, #dbdee1); }
 #fcdResSentinel { height: 1px; }
 
@@ -1106,7 +1124,7 @@ html.fcd-hub .welcomeWrapper .fcdSpot { display: none; }
 .fcdHubSec:hover { background: rgba(255,255,255,.18); }
 .fcdHubSec.ic { width: 40px; padding: 0; justify-content: center; }
 .fcdHubSec.ic .fc-ic { width: 18px; height: 18px; margin: 0; }
-#fcdHub [data-act]:focus-visible { box-shadow: 0 0 0 2px var(--dc-blurple, #5865f2); }
+html.fc-keys #fcdHub [data-act]:focus { box-shadow: 0 0 0 2px var(--dc-blurple, #5865f2); }
 .fcdHubBody { display: flex; align-items: stretch; margin-top: 24px; }
 .fcdHubLive, .fcdHubPeople {
     min-width: 0; box-sizing: border-box; padding: 14px 16px 8px; border-radius: 10px;
@@ -1114,6 +1132,9 @@ html.fcd-hub .welcomeWrapper .fcdSpot { display: none; }
 }
 .fcdHubLive { flex: 3 1 0; margin-right: 16px; }
 .fcdHubPeople { flex: 2 1 0; }
+.fcdHubPeople.all { max-height: 300px; overflow-y: auto; }
+.fcdHubAll { margin-left: auto; color: var(--dc-muted, #949ba4); font: 500 12px/16px var(--dc-font, sans-serif); cursor: pointer; }
+.fcdHubAll:hover { color: var(--dc-head, #f2f3f5); text-decoration: underline; }
 #fcdHub h4 { display: flex; align-items: center; margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--dc-head, #f2f3f5); }
 #fcdHub h4 .n { margin-left: 8px; padding: 0 6px; border-radius: 8px; font-size: 12px; font-weight: 700; line-height: 16px; background: rgba(255,255,255,.1); color: var(--dc-text, #dbdee1); }
 #fcdHub h4 .n.live { background: var(--dc-red, #f23f43); color: #fff; }
@@ -1137,7 +1158,7 @@ html.fcd-hub .welcomeWrapper .fcdSpot { display: none; }
 .fcdHubBtn.watch { color: #ff9b9d; background: rgba(242,63,67,.16); }
 .fcdHubBtn.watch:hover { color: #fff; background: var(--dc-red, #f23f43); }
 .fcdHubBtn.go { color: var(--dc-text, #dbdee1); background: rgba(255,255,255,.08); }
-.fcdHubR:hover .fcdHubBtn.go, .fcdHubBtn.go:focus-visible { color: #fff; background: var(--dc-green, #23a55a); }
+.fcdHubR:hover .fcdHubBtn.go, html.fc-keys .fcdHubBtn.go:focus { color: #fff; background: var(--dc-green, #23a55a); }
 .fcdHubBtn.sent { pointer-events: none; color: var(--dc-muted, #949ba4); background: rgba(255,255,255,.06); }
 .fcdHubMine { flex: none; margin-left: 10px; font-size: 12px; font-weight: 700; color: var(--dc-green, #23a55a); }
 .fcdHubR .fcdPAva .fcdAva { width: 32px; height: 32px; box-shadow: none; }
@@ -1211,7 +1232,7 @@ html:not(.fcd-anim) .fcdAmbient > i, html:not(.fcd-anim) .fcdDotNav.on::after { 
 html.fcd-on:not(.fcd-anim) .fcdCard:hover, html.fcd-on:not(.fcd-anim) .fcdLiveCard:hover { transform: none !important; }
 `;
 
-const CSS3 = "\n/* ============================ for you rows ============================== */\n#fcdFriends { order: -5; } #fcdRivals { order: -3; } #fcdEvents { order: -2; }\n.fcdXRow { display: none; margin: 14px 0 0; }\nhtml.fcd-on .fcdXRow.has { display: block; }\nhtml.fcd-on .fcdXRow .fcdRowHead { display: flex; align-items: center; padding: 14px 24px 0; }\nhtml.fcd-on .fcdXRow .fcdRowHead h3 {\n    flex: 1; display: flex; align-items: center; margin: 0; font-family: var(--dc-font, sans-serif); font-size: 18px; font-weight: 700;\n    line-height: 24px; color: var(--dc-head, #f2f3f5);\n}\nhtml.fcd-on .fcdXRow .fcdRowHead h3 > .fc-ic { width: 20px; height: 20px; margin-right: 8px; color: var(--dc-blurple, #5865f2); vertical-align: middle; }\nhtml.fcd-on .fcdXRow .fcdShowAll { margin-right: 8px; }\nhtml.fcd-on .fcdXRow .fcdYoursGrid {\n    display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: var(--fcd-col, 260px); grid-gap: 16px; width: auto;\n    overflow-x: auto; overflow-y: hidden; padding: 14px 24px 18px; scroll-snap-type: x proximity; scroll-padding: 0 24px; scroll-behavior: smooth;\n    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 56px), transparent 100%);\n}\nhtml.fcd-on .fcdXRow[data-fcd-edge~=\"start\"] .fcdYoursGrid { -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 56px), transparent 100%); }\nhtml.fcd-on .fcdXRow[data-fcd-edge~=\"start\"][data-fcd-edge~=\"end\"] .fcdYoursGrid { -webkit-mask-image: none; }\nhtml.fcd-on .fcdXRow .fcdYoursGrid::-webkit-scrollbar { height: 0; display: none; }\n.fcdXRow:hover .fcdArrows { opacity: 1; }\n\n.fcdPCard {\n    position: relative; height: 132px; overflow: hidden; border-radius: 12px; cursor: pointer; scroll-snap-align: start; display: flex; flex-direction: column;\n    background: var(--dc-bg3, #1e1f22); box-shadow: 0 0 0 1px var(--dc-divider, rgba(255,255,255,.05)), 0 2px 8px rgba(0,0,0,.3);\n    transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease;\n}\n.fcdPCard:hover { transform: translateY(-4px); z-index: 5; box-shadow: 0 0 0 1px var(--dc-blurple, #5865f2), 0 12px 26px rgba(0,0,0,.45); }\n.fcdPCard.playing { box-shadow: 0 0 0 1px rgba(242,63,67,.35), 0 2px 8px rgba(0,0,0,.3); }\n.fcdPArt {\n    position: absolute; top: 0; left: 0; right: 0; height: 64px; background-size: cover; background-position: center 30%;\n    filter: saturate(1.2) brightness(.55); image-rendering: pixelated;\n}\n.fcdPArt::after { content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, transparent 20%, var(--dc-bg3, #1e1f22)); }\n.fcdPMain { position: relative; z-index: 1; flex: 1; display: flex; align-items: flex-end; padding: 0 12px; min-height: 0; }\n.fcdPAva { position: relative; flex: none; margin-right: 10px; line-height: 0; }\n.fcdPAva .fcdAva { width: 48px; height: 48px; border-radius: 50%; box-shadow: 0 0 0 3px var(--dc-bg3, #1e1f22); }\n.fcdPAva .st { position: absolute; right: -1px; bottom: -1px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--dc-bg3, #1e1f22); }\n.fcdPAva .st.on { background: var(--dc-green, #23a55a); }\n.fcdPAva .st.playing { background: var(--dc-red, #f23f43); }\n.fcdPTx { flex: 1; min-width: 0; padding-bottom: 2px; }\n.fcdPTx b { display: inline-block; max-width: calc(100% - 26px); vertical-align: middle; font-size: 15px; line-height: 20px; font-weight: 700; color: var(--dc-head, #f2f3f5);\n    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }\n.fcdPTx b:hover { text-decoration: underline; }\n.fcdPTx .sub { display: flex; align-items: center; margin-top: 1px; font-size: 12.5px; line-height: 16px; color: var(--dc-text, #dbdee1); white-space: nowrap; overflow: hidden; }\n.fcdPTx .game { display: block; margin-top: 1px; font-size: 11.5px; line-height: 15px; color: var(--dc-muted, #949ba4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.fcdPTx .rec { font-weight: 700; } .fcdPTx .rec.up { color: var(--dc-green, #23a55a); } .fcdPTx .rec.down { color: var(--dc-red, #f23f43); }\n.fcdLiveDot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--dc-red, #f23f43); }\n.fcdPAct { position: relative; z-index: 1; display: flex; justify-content: flex-end; padding: 8px 12px 10px; }\n.fcdPBtn {\n    display: inline-flex; align-items: center; height: 26px; padding: 0 10px; margin-left: 6px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;\n    color: #fff; background: var(--dc-btn, #4e5058); transition: filter .15s ease, background-color .15s ease;\n}\n.fcdPBtn:hover { filter: brightness(1.15); }\n.fcdPBtn.watch { background: var(--dc-red, #f23f43); }\n/* 3.14: a row of green Challenge buttons is noise; the card you point at gets the green one */\n.fcdPBtn.go { background: rgba(255,255,255,.08); color: var(--dc-text, #dbdee1); }\n.fcdPCard:hover .fcdPBtn.go, .fcdPBtn.go:focus-visible { background: var(--dc-green, #23a55a); color: #fff; }\n.fcdPBtn.sent { background: var(--dc-btn, #4e5058); pointer-events: none; }\n.fcdPBtn.ghost { background: rgba(255,255,255,.08); color: var(--dc-text, #dbdee1); }\n.fcdPBtn .fc-ic { margin-right: 5px; }\n\n.fcdEvCard {\n    position: relative; height: 164px; overflow: hidden; border-radius: 12px; cursor: pointer; scroll-snap-align: start;\n    background: var(--dc-float, #111214); box-shadow: 0 0 0 1px var(--dc-divider, rgba(255,255,255,.05)), 0 2px 8px rgba(0,0,0,.3);\n    transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease;\n}\n.fcdEvCard.mine { box-shadow: 0 0 0 1px rgba(240,178,50,.45), 0 2px 8px rgba(0,0,0,.3); }\n.fcdEvCard:hover { transform: translateY(-4px); z-index: 5; box-shadow: 0 0 0 1px var(--dc-yellow, #f0b232), 0 12px 26px rgba(0,0,0,.45); }\n.fcdEvArt { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-size: cover; background-position: center; filter: brightness(.4) saturate(1.2); }\n.fcdEvIn { position: relative; z-index: 1; height: 100%; padding: 10px 12px; display: flex; flex-direction: column; color: #fff; }\n.fcdEvWhen { display: flex; align-items: center; font-size: 12px; font-weight: 800; letter-spacing: .02em; }\n.fcdEvWhen .d { padding: 2px 8px; border-radius: 4px; background: rgba(240,178,50,.22); color: var(--dc-yellow, #f0b232); text-transform: uppercase; }\n.fcdEvWhen .t { margin-left: 8px; color: rgba(255,255,255,.85); }\n.fcdEvBell { margin-left: auto; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;\n    color: rgba(255,255,255,.8); background: rgba(0,0,0,.35); transition: background-color .15s ease, color .15s ease; }\n.fcdEvBell .fc-ic { width: 16px; height: 16px; }\n.fcdEvBell:hover { background: rgba(255,255,255,.18); }\n.fcdEvBell.on { color: #1a1300; background: var(--dc-yellow, #f0b232); }\n.fcdEvName { margin-top: 10px; font-size: 16px; font-weight: 800; line-height: 20px; max-height: 40px; overflow: hidden; }\n.fcdEvMeta { margin-top: 4px; font-size: 12px; color: rgba(255,255,255,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.fcdEvMeta span + span::before { content: '·'; margin: 0 6px; }\n.fcdEvFoot { margin-top: auto; display: flex; align-items: center; }\n.fcdEvCount { flex: 1; font-size: 12.5px; font-weight: 700; color: var(--dc-yellow, #f0b232); }\n.fcdEvCard.live .fcdEvCount { color: var(--dc-red, #f23f43); }\n\n.fcdTileRank { flex: none; width: 66px; margin-right: 12px; display: flex; flex-direction: column; align-items: center; }\n.fcdTileRank .elo { margin-top: 3px; font-size: 11.5px; font-weight: 700; color: var(--dc-text, #dbdee1); font-variant-numeric: tabular-nums; }\n.fcdTileRank .bar { display: block; width: 52px; height: 3px; margin-top: 4px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }\n.fcdTileRank .bar > i { display: block; height: 100%; }\n.fcdTile:hover .fcdTileRank { display: none; }\n";
+const CSS3 = "\n/* ============================ for you rows ============================== */\n#fcdFriends { order: -5; } #fcdRivals { order: -3; } #fcdEvents { order: -2; }\n.fcdXRow { display: none; margin: 14px 0 0; }\nhtml.fcd-on .fcdXRow.has { display: block; }\nhtml.fcd-on .fcdXRow .fcdRowHead { display: flex; align-items: center; padding: 14px 24px 0; }\nhtml.fcd-on .fcdXRow .fcdRowHead h3 {\n    flex: 1; display: flex; align-items: center; margin: 0; font-family: var(--dc-font, sans-serif); font-size: 18px; font-weight: 700;\n    line-height: 24px; color: var(--dc-head, #f2f3f5);\n}\nhtml.fcd-on .fcdXRow .fcdRowHead h3 > .fc-ic { width: 20px; height: 20px; margin-right: 8px; color: var(--dc-blurple, #5865f2); vertical-align: middle; }\nhtml.fcd-on .fcdXRow .fcdShowAll { margin-right: 8px; }\nhtml.fcd-on .fcdXRow .fcdYoursGrid {\n    display: grid; grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: var(--fcd-col, 260px); grid-gap: 16px; width: auto;\n    overflow-x: auto; overflow-y: hidden; padding: 14px 24px 18px; scroll-snap-type: x proximity; scroll-padding: 0 24px; scroll-behavior: smooth;\n    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 24px, #000 calc(100% - 56px), transparent 100%);\n}\nhtml.fcd-on .fcdXRow[data-fcd-edge~=\"start\"] .fcdYoursGrid { -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 56px), transparent 100%); }\nhtml.fcd-on .fcdXRow[data-fcd-edge~=\"start\"][data-fcd-edge~=\"end\"] .fcdYoursGrid { -webkit-mask-image: none; }\nhtml.fcd-on .fcdXRow .fcdYoursGrid::-webkit-scrollbar { height: 0; display: none; }\n.fcdXRow:hover .fcdArrows { opacity: 1; }\n\n.fcdPCard {\n    position: relative; height: 132px; overflow: hidden; border-radius: 12px; cursor: pointer; scroll-snap-align: start; display: flex; flex-direction: column;\n    background: var(--dc-bg3, #1e1f22); box-shadow: 0 0 0 1px var(--dc-divider, rgba(255,255,255,.05)), 0 2px 8px rgba(0,0,0,.3);\n    transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease;\n}\n.fcdPCard:hover { transform: translateY(-4px); z-index: 5; box-shadow: 0 0 0 1px var(--dc-blurple, #5865f2), 0 12px 26px rgba(0,0,0,.45); }\n.fcdPCard.playing { box-shadow: 0 0 0 1px rgba(242,63,67,.35), 0 2px 8px rgba(0,0,0,.3); }\n.fcdPArt {\n    position: absolute; top: 0; left: 0; right: 0; height: 64px; background-size: cover; background-position: center 30%;\n    filter: saturate(1.2) brightness(.55); image-rendering: pixelated;\n}\n.fcdPArt::after { content: ''; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, transparent 20%, var(--dc-bg3, #1e1f22)); }\n.fcdPMain { position: relative; z-index: 1; flex: 1; display: flex; align-items: flex-end; padding: 0 12px; min-height: 0; }\n.fcdPAva { position: relative; flex: none; margin-right: 10px; line-height: 0; }\n.fcdPAva .fcdAva { width: 48px; height: 48px; border-radius: 50%; box-shadow: 0 0 0 3px var(--dc-bg3, #1e1f22); }\n.fcdPAva .st { position: absolute; right: -1px; bottom: -1px; width: 14px; height: 14px; border-radius: 50%; border: 3px solid var(--dc-bg3, #1e1f22); }\n.fcdPAva .st.on { background: var(--dc-green, #23a55a); }\n.fcdPAva .st.playing { background: var(--dc-red, #f23f43); }\n.fcdPTx { flex: 1; min-width: 0; padding-bottom: 2px; }\n.fcdPTx b { display: inline-block; max-width: calc(100% - 26px); vertical-align: middle; font-size: 15px; line-height: 20px; font-weight: 700; color: var(--dc-head, #f2f3f5);\n    overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }\n.fcdPTx b:hover { text-decoration: underline; }\n.fcdPTx .sub { display: flex; align-items: center; margin-top: 1px; font-size: 12.5px; line-height: 16px; color: var(--dc-text, #dbdee1); white-space: nowrap; overflow: hidden; }\n.fcdPTx .game { display: block; margin-top: 1px; font-size: 11.5px; line-height: 15px; color: var(--dc-muted, #949ba4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.fcdPTx .rec { font-weight: 700; } .fcdPTx .rec.up { color: var(--dc-green, #23a55a); } .fcdPTx .rec.down { color: var(--dc-red, #f23f43); }\n.fcdLiveDot { display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--dc-red, #f23f43); }\n.fcdPAct { position: relative; z-index: 1; display: flex; justify-content: flex-end; padding: 8px 12px 10px; }\n.fcdPBtn {\n    display: inline-flex; align-items: center; height: 26px; padding: 0 10px; margin-left: 6px; border-radius: 6px; font-size: 12px; font-weight: 700; cursor: pointer;\n    color: #fff; background: var(--dc-btn, #4e5058); transition: filter .15s ease, background-color .15s ease;\n}\n.fcdPBtn:hover { filter: brightness(1.15); }\n.fcdPBtn.watch { background: var(--dc-red, #f23f43); }\n/* 3.14: a row of green Challenge buttons is noise; the card you point at gets the green one */\n.fcdPBtn.go { background: rgba(255,255,255,.08); color: var(--dc-text, #dbdee1); }\n.fcdPCard:hover .fcdPBtn.go, html.fc-keys .fcdPBtn.go:focus { background: var(--dc-green, #23a55a); color: #fff; }\n.fcdPBtn.sent { background: var(--dc-btn, #4e5058); pointer-events: none; }\n.fcdPBtn.ghost { background: rgba(255,255,255,.08); color: var(--dc-text, #dbdee1); }\n.fcdPBtn .fc-ic { margin-right: 5px; }\n\n.fcdEvCard {\n    position: relative; height: 164px; overflow: hidden; border-radius: 12px; cursor: pointer; scroll-snap-align: start;\n    background: var(--dc-float, #111214); box-shadow: 0 0 0 1px var(--dc-divider, rgba(255,255,255,.05)), 0 2px 8px rgba(0,0,0,.3);\n    transition: transform .2s cubic-bezier(.2,.8,.2,1), box-shadow .2s ease;\n}\n.fcdEvCard.mine { box-shadow: 0 0 0 1px rgba(240,178,50,.45), 0 2px 8px rgba(0,0,0,.3); }\n.fcdEvCard:hover { transform: translateY(-4px); z-index: 5; box-shadow: 0 0 0 1px var(--dc-yellow, #f0b232), 0 12px 26px rgba(0,0,0,.45); }\n.fcdEvArt { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background-size: cover; background-position: center; filter: brightness(.4) saturate(1.2); }\n.fcdEvIn { position: relative; z-index: 1; height: 100%; padding: 10px 12px; display: flex; flex-direction: column; color: #fff; }\n.fcdEvWhen { display: flex; align-items: center; font-size: 12px; font-weight: 800; letter-spacing: .02em; }\n.fcdEvWhen .d { padding: 2px 8px; border-radius: 4px; background: rgba(240,178,50,.22); color: var(--dc-yellow, #f0b232); text-transform: uppercase; }\n.fcdEvWhen .t { margin-left: 8px; color: rgba(255,255,255,.85); }\n.fcdEvBell { margin-left: auto; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center;\n    color: rgba(255,255,255,.8); background: rgba(0,0,0,.35); transition: background-color .15s ease, color .15s ease; }\n.fcdEvBell .fc-ic { width: 16px; height: 16px; }\n.fcdEvBell:hover { background: rgba(255,255,255,.18); }\n.fcdEvBell.on { color: #1a1300; background: var(--dc-yellow, #f0b232); }\n.fcdEvName { margin-top: 10px; font-size: 16px; font-weight: 800; line-height: 20px; max-height: 40px; overflow: hidden; }\n.fcdEvMeta { margin-top: 4px; font-size: 12px; color: rgba(255,255,255,.7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }\n.fcdEvMeta span + span::before { content: '·'; margin: 0 6px; }\n.fcdEvFoot { margin-top: auto; display: flex; align-items: center; }\n.fcdEvCount { flex: 1; font-size: 12.5px; font-weight: 700; color: var(--dc-yellow, #f0b232); }\n.fcdEvCard.live .fcdEvCount { color: var(--dc-red, #f23f43); }\n\n.fcdTileRank { flex: none; width: 66px; margin-right: 12px; display: flex; flex-direction: column; align-items: center; }\n.fcdTileRank .elo { margin-top: 3px; font-size: 11.5px; font-weight: 700; color: var(--dc-text, #dbdee1); font-variant-numeric: tabular-nums; }\n.fcdTileRank .bar { display: block; width: 52px; height: 3px; margin-top: 4px; border-radius: 2px; background: rgba(255,255,255,.1); overflow: hidden; }\n.fcdTileRank .bar > i { display: block; height: 100%; }\n.fcdTile:hover .fcdTileRank { display: none; }\n";
 
 // 4.0: Discover in the match panel's family. The hub's game name in the display font, every row heading
 // behind the accent bar, the live rows like the panel's, Find a match as the cut primary plate, square cards
@@ -1221,7 +1242,7 @@ html.l4 .fcdHubName h2 { font: 400 44px/1.02 var(--l4-display); letter-spacing: 
 html.l4 .fcdHubCta { border-radius: 0; clip-path: var(--l4-cut-sm); background: var(--fc-accent); color: var(--dc-on-accent, #14100a); font-weight: 700; }
 html.l4 .fcdHubSec { border-radius: 4px; }
 html.l4 .fcdHubLive, html.l4 .fcdHubPeople { border-radius: 4px; }
-html.l4 #fcdHub h4 { position: relative; padding-left: 11px; font: 400 16px/20px var(--l4-display); letter-spacing: .04em; }
+html.l4 #fcdHub h4 { position: relative; padding-left: 11px; font: 700 15px/20px var(--fc-font); letter-spacing: .01em; }
 html.l4 #fcdHub h4::before { content: ''; position: absolute; left: 0; top: 3px; bottom: 3px; width: 3px; background: var(--fc-accent); transform: skewX(-12deg); }
 html.l4 #fcdHub h4 .n { border-radius: 2px; font-family: var(--fc-font); letter-spacing: 0; }
 html.l4 #fcdHub h4 .n.live { background: #ff3d5a; }
@@ -1310,7 +1331,7 @@ function buildNav() {
     const html = `<div class="fcdNavHead">${ET('Discover')}<span class="fcdGear" data-key="settings" title="${ET('Fightcord settings (Ctrl+,)')}">${svgIcon('gear')}</span></div><div class="fcdNavList">
         ${navItem('home', ico('home'), N_('Home'))}
         ${navItem('yours', ico('pad'), N_('Your games'))}
-        ${navItem('fav', ico('star'), N_('Favourites'))}
+        ${navItem('fav', ico('star'), N_('Favorites'))}
         ${navItem('stats', ico('chart'), N_('Your stats'))}
         ${fc.modules.has('friends') ? navItem('friends', ico('users'), N_('Friends'), 'fcdFriends') : ''}
         ${L.genres.length ? '<div class="fcdNavSec">' + ET('Genres') + '</div>' : ''}
@@ -1341,6 +1362,17 @@ function setMore(open) {
     nav.querySelector('.fcdMoreBtn')?.classList.toggle('open', open);
 }
 
+// go where a sidebar entry goes ('home', 'yours', 'fav', 'all', 'g:<genre>', 's:<system>')
+function navTo(key) {
+    fc.emit('nav', key);                                    // the stats / friends pages close on any other pick
+    if (key === 'home') select('welcome-channel');
+    else if (key === 'yours') goYours();
+    else if (key === 'all') select('search-channel');
+    else if (key === 'fav') select('search-channel', { category: 'My Favorites' });
+    else if (key.startsWith('g:') || key.startsWith('s:')) select('search-channel', { category: key.slice(2) });
+    setTimeout(tick, 30);
+}
+
 function onNavClick(e) {
     if (e.target.closest('.fcdGear')) { const fc = plugin('fightcord.js'); if (fc && fc.open) fc.open(); return; }
     const item = e.target.closest('.fcdNavItem');
@@ -1349,16 +1381,13 @@ function onNavClick(e) {
     if (key === 'more') { setMore(!moreOpen); return; }
     if (key === 'stats') { const st = plugin('stats.js'); if (st && st.open) st.open(); return; }
     if (key === 'friends') { const fr = plugin('friends.js'); if (fr && fr.open) fr.open(); return; }
-    fc.emit('nav', key);                                    // the stats / friends pages close on any other pick
-    if (key === 'home') select('welcome-channel');
-    else if (key === 'yours') goYours();
-    else if (key === 'fav') select('search-channel', { category: 'My Favorites' });
-    else if (key.startsWith('g:') || key.startsWith('s:')) select('search-channel', { category: key.slice(2) });
-    setTimeout(tick, 30);
+    navTo(key);
 }
 
 function goYours() {
     if (currentView() !== 'home') select('welcome-channel');
+    const lib = libOn() && plugin('discover-library');
+    if (lib) { lib.show('yours'); return; }
     let tries = 0;
     const go = () => {
         const row = document.getElementById('fcdYours');
@@ -1523,7 +1552,7 @@ function spotButtons(ch) {
     return (joined
         ? '<span class="fcdBtn go" data-act="open">▶ ' + ET('Open') + '</span>'
         : `<span class="fcdBtn go${jb ? ' dis' : ''}" data-act="${jb ? '' : 'join'}" title="${esc(jb)}">▶ ${ET('Join')}</span>`) +
-        `<span class="fcdBtn${fav ? ' on' : ''}${fb ? ' dis' : ''}" data-act="${fb ? '' : 'fav'}" title="${esc(fb)}">${fav ? fc.ui.ic('star', 'fill') + ET('Favourited') : fc.ui.ic('star') + ET('Favourite')}</span>` +
+        `<span class="fcdBtn${fav ? ' on' : ''}${fb ? ' dis' : ''}" data-act="${fb ? '' : 'fav'}" title="${esc(fb)}">${fav ? fc.ui.ic('star', 'fill') + ET('Favorited') : fc.ui.ic('star') + ET('Favorite')}</span>` +
         '<span class="fcdBtn" data-act="details">ⓘ ' + ET('Details') + '</span>';
 }
 
@@ -1600,7 +1629,7 @@ function runAction(act, ch) {
 
 let amb = { base: '', hover: '', resetT: 0 };
 
-function updateAmbient(view) {
+function updateAmbient(view, lib) {
     const wrap = document.querySelector(view === 'home' ? '.welcomeWrapper' : '.searchWrapper');
     if (!wrap) return;
     let a = wrap.querySelector(':scope > .fcdAmbient');
@@ -1610,6 +1639,7 @@ function updateAmbient(view) {
         a.innerHTML = '<i></i><i></i>';
         wrap.appendChild(a);           // last child of FC's view; positioned behind the content
     }
+    if (lib) { lib.backdrop(a); return; }          // the game library draws its own
     const want = amb.hover || amb.base;
     if (want) crossfade(a.querySelectorAll(':scope > i'), want);
 }
@@ -1753,9 +1783,18 @@ function cardChannelName(card) {
     return sys && t.endsWith(' - ' + sys) ? t.slice(0, -(sys.length + 3)) : t;
 }
 
+function setNodeText(el, text) {
+    const t = el && [...el.childNodes].find(n => n.nodeType === 3 && n.nodeValue.trim());
+    if (t && t.nodeValue.trim() !== text) t.nodeValue = text;
+}
+
 function decorateCards(scope) {
     const joined = new Set(joinedChannels().map(c => c.name || c.id));
-    scope.querySelectorAll('.channelPreviewWrapper').forEach(card => {
+    const cards = [...scope.querySelectorAll('.channelPreviewWrapper')];
+    const names = cardNames(cards.map(cardChannelName));
+    cards.forEach(card => {
+        const full = cardChannelName(card);
+        if (full) setNodeText(card.querySelector('.channelInfoWrapper .name'), names[full]);
         const ch = card.__vue__?.channel;
         if (ch && ch.name) remember(plain(ch));
         const isJoined = ch ? !!ch.alreadyJoined || joined.has(ch.name) : joined.has(cardChannelName(card));
@@ -1766,7 +1805,18 @@ function decorateCards(scope) {
         let t = ev?.date ? new Date(ev.date).getTime() : NaN;
         if (isNaN(t)) {
             const txt = card.querySelector('.date')?.textContent || '';
-            t = Date.parse(txt.split(' - ')[0]);
+            // (once it's written our way it can't be read back: keep the time we got from it)
+            t = card.__fcdDate && card.__fcdDate.txt === txt.trim() ? card.__fcdDate.t : Date.parse(txt.split(' - ')[0]);
+        }
+        if (!isNaN(t) && fc) {
+            const el = card.querySelector('.date');
+            const old = el ? el.textContent.trim() : '';
+            if (el && !(card.__fcdDate && card.__fcdDate.txt === old && card.__fcdDate.t === t)) {
+                const cut = old.indexOf(' - ');
+                const txt = new Date(t).toLocaleString(fc.t.locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + (cut > 0 ? old.slice(cut) : '');
+                setNodeText(el, txt);
+                card.__fcdDate = { txt, t };
+            }
         }
         const w = isNaN(t) ? null : whenLabel(t);
         const label = w ? w.text : '';
@@ -1782,6 +1832,7 @@ function decorateCards(scope) {
 
 function clock(t) {
     const d = new Date(t), h = d.getHours(), m = d.getMinutes();
+    if (fc) return d.toLocaleTimeString(fc.t.locale(), { hour: 'numeric', minute: '2-digit' });
     return ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + ' ' + (h < 12 ? 'AM' : 'PM');
 }
 
@@ -1831,7 +1882,7 @@ function onlineIn(name) {
     return n;
 }
 
-// played recently (newest first), then other joined channels, then favourites
+// played recently (newest first), then other joined channels, then favorites
 function yourGames() {
     const joined = joinedChannels();
     const byName = new Map(joined.map(c => [c.name || c.id, c]));
@@ -1887,7 +1938,7 @@ function tileSub(it) {
         const n = onlineIn(it.full);
         return n ? '<span class="fcdOn"></span>' + ET('{n} online', { n }) : ET('Joined');
     }
-    return fc.ui.ic('star', 'fill') + ET('Favourite');
+    return fc.ui.ic('star', 'fill') + ET('Favorite');
 }
 
 const artState = {};   // url -> 'loading' | 'ok' | 'fail'
@@ -1999,7 +2050,7 @@ function decorateSearch(wrap) {
     if (sc) {
         const parts = [];
         const g = +sc.genreFilter || 0, s = +sc.systemFilter || 0, y = +sc.yearFilter || 0;
-        if (sc.favorites) parts.push(T('Favourites'));
+        if (sc.favorites) parts.push(T('Favorites'));
         if (g > 0) parts.push(T(L.allGenres[g]));
         if (s > 0) parts.push(L.allSystems[s]);
         const years = glob()?.filtersOptions?.years;
@@ -2014,7 +2065,7 @@ function decorateSearch(wrap) {
         const spans = wrap.querySelectorAll('.paginationWrapper .range span');
         if (spans.length) total = parseInt(spans[spans.length - 1].textContent.replace(/\D/g, ''), 10);
     }
-    const count = (total || total === 0) && !fetching ? total.toLocaleString('en-US') + (total === 1 ? ' game' : ' games') : '';
+    const count = (total || total === 0) && !fetching ? gamesText(total) : '';
     setAttr(tw, 'data-fcd-title', title);
     setAttr(tw, 'data-fcd-count', count);
 }
@@ -2202,10 +2253,10 @@ function rivalsOnline(sets, all, me, now) {
 
 // the next 7 days of events; yours (reminded) first unless asked for all
 // list: events.js upcoming() -> [{...ev, day: 0 today | 1 tomorrow | 2..6}]
-function eventsWeek(list, now, all) {
+function eventsWeek(list, now, all, days) {
     const t = now || Date.now();
     const midnight = new Date(t); midnight.setHours(0, 0, 0, 0);
-    const week = (list || []).filter(ev => ev && ev.date > t - 30 * 60000 && ev.date < t + 7 * DAY_MS);
+    const week = (list || []).filter(ev => ev && ev.date > t - 30 * 60000 && ev.date < t + (days || 7) * DAY_MS);
     const mine = week.filter(ev => ev.why);
     const pick = all || !mine.length ? week : mine;
     return pick.slice().sort((a, b) => a.date - b.date)
@@ -2301,8 +2352,10 @@ function rivalCardHtml(r) {
 function renderRivals(content) {
     if (!config.rivalsRow) { hideRow('fcdRivals'); return; }
     const row = ensureRow(content, 'fcdRivals', 'Rivals online', 'swords', onPeopleClick);
+    // (4.2: the rivals of the game up top are all in its own list, so this row is your other games)
+    const here = new Set(hubNow ? hubNow.rivals.map(r => r.name) : []);
     const hs = hubShown(hubNow);
-    const list = rivalsOnline(historySets(), users(), myName(), Date.now()).filter(x => !hs.names.has(x.name.toLowerCase()));
+    const list = rivalsOnline(historySets(), users(), myName(), Date.now()).filter(x => !hs.names.has(x.name.toLowerCase()) && !here.has(x.name));
     fillRow(row, list, list.map(r => r.name + ':' + r.w + '-' + r.l + ':' + r.rank).join('|'), rivalCardHtml, 260);
     row.querySelectorAll('.fcdPCard').forEach(c => { if (c.dataset.art) setBg(c.querySelector('.fcdPArt'), c.dataset.art); });
 }
@@ -2315,10 +2368,7 @@ function onPeopleClick(e) {
     const act = a && a.dataset.act;
     if (act === 'scout') { const sc = plugin('scout'); if (sc && sc.openCard) sc.openCard(name, a.getBoundingClientRect(), 'right'); return; }
     if (act === 'challenge') {
-        const ms = plugin('match-screens');
-        const st = ms && ms.challenge ? ms.challenge(name) : { ok: false, why: T('Match screens are off') };
-        if (st.ok) { a.classList.add('sent'); a.innerHTML = fc.ui.ic('check') + ET('Sent'); }
-        else fc.ui.toast(st.why || T('Couldn’t challenge'), { kind: 'warning', icon: 'sword' });
+        if (challengeNow(name)) { a.classList.add('sent'); a.innerHTML = fc.ui.ic('check') + ET('Sent'); }
         return;
     }
     const u = users()[name] || {};
@@ -2361,8 +2411,8 @@ function eventCardHtml(ev) {
 
 function renderEvents(content) {
     const evm = plugin('events');
-    if (!config.eventsRow || !evm || !evm.upcoming) { hideRow('fcdEvents'); return; }
-    const row = ensureRow(content, 'fcdEvents', 'Events this week', 'bell', onEventsClick);
+    if (!config.eventsRow || !evm || !evm.upcoming) { hideRow('fcdEvents'); setHtmlClass('fcd-ev', false); return; }
+    const row = ensureRow(content, 'fcdEvents', 'Upcoming events', 'bell', onEventsClick);
     const now = Date.now();
     if (row.__at && now - row.__at < 5000 && row.__keys) {
         row.querySelectorAll('.fcdEvCard').forEach((c, i) => { const ev = row.__items[i]; const el = c.querySelector('.fcdEvCount'); const t = ev ? countdown(ev.date) : ''; if (el && el.textContent !== t) el.textContent = t; });
@@ -2371,12 +2421,15 @@ function renderEvents(content) {
     row.__at = now;
     const raw = evm.upcoming();
     const mineCount = raw.filter(ev => ev.why && ev.date < now + 7 * DAY_MS).length;
-    const list = eventsWeek(raw, now, eventsAll).slice(0, 20);
-    const all = eventsWeek(raw, now, true).length;
+    // "Show all" is everything Fightcade lists, so its own events row below isn't needed too
+    const every = eventsWeek(raw, now, true, 400);
+    const list = (eventsAll ? every : eventsWeek(raw, now)).slice(0, 40);
+    const all = every.length;
     const btn = row.querySelector('.fcdShowAll');
-    const label = mineCount && all > mineCount ? (eventsAll ? T('Your games only') : T('Show all ({n})', { n: all })) : '';
+    const label = eventsAll || all > list.length ? (eventsAll ? (mineCount ? T('Your games only') : T('This week only')) : T('Show all ({n})', { n: all })) : '';
     if (btn.textContent !== label) btn.textContent = label;
     fillRow(row, list, list.map(ev => ev.key + ':' + ev.mine + ':' + ev.day).join('|'), eventCardHtml, 248);
+    setHtmlClass('fcd-ev', list.length > 0);
 }
 
 function onEventsClick(e) {
@@ -2388,7 +2441,11 @@ function onEventsClick(e) {
     if (!ev) return;
     const a = e.target.closest('[data-act]');
     const act = a && a.dataset.act;
-    if (act === 'bell') { const evm = plugin('events'); if (evm && evm.toggle) evm.toggle(ev.key); row.__at = 0; row.__keys = ''; tick(); return; }
+    if (act === 'bell') { row.__at = 0; row.__keys = ''; }
+    eventAct(act, ev);
+}
+function eventAct(act, ev) {
+    if (act === 'bell') { const evm = plugin('events'); if (evm && evm.toggle) evm.toggle(ev.key); tick(); return; }
     if (act === 'info' && /^https?:\/\//i.test(ev.link || '')) { openUri(ev.link); return; }
     if (ev.channel) {
         const c = joinedChannels().find(x => (x.id || x.name) === ev.channel);
@@ -2445,7 +2502,7 @@ function hubShown(h) {
     return { names, quarks };
 }
 
-let hubNow = null, hubAt = 0;
+let hubNow = null, hubAt = 0, hubAll = false;
 function hubData() {
     if (!config.hub) return null;
     const it = hubGame(yourGames());
@@ -2502,7 +2559,8 @@ function hubRivalHtml(r) {
 }
 function hubPeopleHtml(h) {
     const grp = (title, list, html) => list.length
-        ? `<div class="grp"><h4>${ET(title)}<span class="n">${list.length}</span></h4>${list.slice(0, HUB_PEOPLE).map(html).join('')}</div>` : '';
+        ? `<div class="grp"><h4>${ET(title)}<span class="n">${list.length}</span>${list.length > HUB_PEOPLE && list === h.rivals ? `<span class="fcdHubAll" data-act="all" role="button" tabindex="0">${ET(hubAll ? 'Show less' : 'Show all')}</span>` : ''}</h4>` +
+            `${list.slice(0, hubAll && list === h.rivals ? 99 : HUB_PEOPLE).map(html).join('')}</div>` : '';
     const body = grp('Friends here', h.friends, hubFriendHtml) + grp('Rivals free', h.rivals, hubRivalHtml);
     return body || `<h4>${ET('Friends here')}</h4><div class="fcdHubEmpty">${ET('None of your friends or rivals are on in this game right now.')}</div>`;
 }
@@ -2558,12 +2616,16 @@ function hubFind(it) {
 
 function onHubClick(e) {
     const el = document.getElementById('fcdHub');
-    const h = el && el.__h;
+    if (el && el.__h) hubAct(e, el.__h, el);
+}
+// a click in a hub's lists (the library shows them too, next to the game you're on)
+function hubAct(e, h, el) {
     const a = e.target.closest('[data-act]');
     if (!h || !a) return;
     const act = a.dataset.act;
     const row = a.closest('[data-q], .fcdHubR');
     const name = a.dataset.n || (row && row.dataset.n) || '';
+    if (act === 'all' && el) { hubAll = !hubAll; el.querySelector('.fcdHubPeople').scrollTop = 0; fc.ui.setHtml(el.querySelector('.fcdHubPeople'), hubPeopleHtml(h)); el.querySelector('.fcdHubPeople').classList.toggle('all', hubAll); return; }
     if (act === 'open') { openChannel(h.it.full); return; }
     if (act === 'details') { openGame(channelByName(h.it.full, h.it.rom)); return; }
     if (act === 'find') { hubFind(h.it); return; }
@@ -2574,12 +2636,14 @@ function onHubClick(e) {
         if (m) watch(m);
         return;
     }
-    if (act === 'challenge' && name) {
-        const ms = plugin('match-screens');
-        const st = ms && ms.challenge ? ms.challenge(name) : { ok: false, why: T('Match screens are off') };
-        if (st.ok) { a.classList.add('sent'); a.innerHTML = fc.ui.ic('check') + ET('Sent'); }
-        else fc.ui.toast(st.why || T('Couldn’t challenge'), { kind: 'warning', icon: 'sword' });
-    }
+    if (act === 'challenge' && name && challengeNow(name)) { a.classList.add('sent'); a.innerHTML = fc.ui.ic('check') + ET('Sent'); }
+}
+// -> true when it went out; says why when it didn't
+function challengeNow(name) {
+    const ms = plugin('match-screens');
+    const st = ms && ms.challenge ? ms.challenge(name) : { ok: false, why: T('Match screens are off') };
+    if (!st.ok) fc.ui.toast(st.why || T('Couldn’t challenge'), { kind: 'warning', icon: 'sword' });
+    return !!st.ok;
 }
 
 /* --------------------------------------------------------------- game page */
@@ -2718,13 +2782,13 @@ function matchRow(q) {
 }
 
 function topSection() {
-    if (game.err.top) return `<div class="fcdMuted">Couldn’t load the leaderboard (${esc(game.err.top)}).</div>`;
+    if (game.err.top) return `<div class="fcdMuted">${ET('Couldn’t load the leaderboard ({error}).', { error: game.err.top })}</div>`;
     if (!game.top) return skel(4);
     if (!game.top.length) return '<div class="fcdMuted">' + ET('No ranked players yet.') + '</div>';
     return game.top.map(p => `<div class="fcdGRow"><span class="fcdGPos">${p.pos}</span>
         <div class="fcdGWho">${flagImg(p.cc)}<b>${esc(p.name)}</b>${rankPill(p.rank)}</div>
-        <span class="fcdGRight">${[p.matches != null ? Number(p.matches).toLocaleString('en-US') + ' games' : '',
-            p.hours ? Number(p.hours).toLocaleString('en-US') + 'h played' : ''].filter(Boolean).join(' · ')}</span></div>`).join('');
+        <span class="fcdGRight">${[p.matches != null ? esc(T.plural(Number(p.matches), '{n} match', '{n} matches', { n: fc.fmt.num(p.matches) })) : '',
+            p.hours ? ET('{n}h played', { n: fc.fmt.num(p.hours) }) : ''].filter(Boolean).join(' · ')}</span></div>`).join('');
 }
 
 function recentSection() {
@@ -2746,14 +2810,14 @@ function renderGame() {
         (c.ranked ? '<span class="fcdSys">' + fc.ui.ic('trophy') + ET('Ranked') + '</span>' : '') +
         (c.genre ? `<span class="fcdSys">${ET(c.genre)}</span>` : '') +
         (c.year ? `<span class="fcdSys">${esc(String(c.year))}</span>` : '') +
-        (joined ? '<span class="fcdJoined">' + fc.ui.ic('check') + ET('Joined') + '</span>' : '') + (fav ? '<span class="fcdSys">' + fc.ui.ic('star', 'fill') + ET('Favourite') + '</span>' : '');
+        (joined ? '<span class="fcdJoined">' + fc.ui.ic('check') + ET('Joined') + '</span>' : '') + (fav ? '<span class="fcdSys">' + fc.ui.ic('star', 'fill') + ET('Favorite') + '</span>' : '');
     const live = joined ? liveMatches().filter(m => m.channel === ch.name).length : 0;
     const stats = (c.clients != null ? `<span><span class="fcdDot"></span>${ET('{n} playing', { n: Number(c.clients).toLocaleString(fc.t.locale()) })}</span>` : '') +
         (live ? `<span>${fc.ui.ic('swords')}${ET('{n} live', { n: live })}</span>` : '');
     const jb = joined ? '' : joinBlock(c), fb = favBlock(c);
     const btns = (joined ? '<span class="fcdBtn go" data-act="open">▶ ' + ET('Open channel') + '</span>'
         : `<span class="fcdBtn go${jb ? ' dis' : ''}" data-act="${jb ? '' : 'join'}" title="${esc(jb)}">▶ ${ET('Join')}</span>`) +
-        `<span class="fcdBtn${fav ? ' on' : ''}${fb ? ' dis' : ''}" data-act="${fb ? '' : 'fav'}" title="${esc(fb)}">${fav ? fc.ui.ic('star', 'fill') + ET('Favourited') : fc.ui.ic('star') + ET('Favourite')}</span>` +
+        `<span class="fcdBtn${fav ? ' on' : ''}${fb ? ' dis' : ''}" data-act="${fb ? '' : 'fav'}" title="${esc(fb)}">${fav ? fc.ui.ic('star', 'fill') + ET('Favorited') : fc.ui.ic('star') + ET('Favorite')}</span>` +
         '<span class="fcdBtn" data-act="results">' + ET('Show in results') + '</span>';
     const top = panel.querySelector('.fcdGTop');
     [['.fcdGTags', tags], ['.fcdGStats', stats], ['.fcdGBtns', btns]].forEach(([sel, html]) => {
@@ -2892,7 +2956,7 @@ function quickRowHtml(en, i, query) {
     const c = chanCache.get(en.name) || {};
     const bits = [];
     if (c.system) bits.push(`<span>${esc(c.system)}</span>`);
-    if (c.clients != null) bits.push(`<span><span class="fcdDot"></span>${Number(c.clients).toLocaleString('en-US')}</span>`);
+    if (c.clients != null) bits.push(`<span><span class="fcdDot"></span>${fc.fmt.num(c.clients)}</span>`);
     if (c.ranked) bits.push('<span>' + fc.ui.ic('trophy') + ET('Ranked') + '</span>');
     if (isJoinedName(en.name)) bits.push('<span style="color:#2dc770">' + fc.ui.ic('check') + ET('Joined') + '</span>');
     return `<div class="fcdQRow" data-i="${i}">
@@ -3015,7 +3079,42 @@ function onQuickFocusOut(e) {
 // Our grid over FC's own data: the search component fetches pages of 50 into
 // sc.channels; we collect them (endless scroll) and sort / filter on top.
 let R = { sig: '', items: [], names: new Set(), pages: new Set(), total: null, stale: null, nextAt: 0,
-    sort: 'players', has: false, key: '', state: '' };
+    at: 0, busyAt: 0, tries: 0, guess: 0, failed: false, sort: 'players', has: false, key: '', state: '' };
+let seenList = null;             // the answer that was in Fightcade's page at our last look, whatever view that was
+
+// What Fightcade's search page has now -> into R. seen: what it had at the last look. An answer can be here before we
+// ever saw it being fetched (a quick server, a busy page), so only one we HAD seen belongs to the search before.
+// -> the games that are new, or null
+function takeList(R, now, seen, p) {
+    if (p.sig !== R.sig) {
+        const old = !p.fetching && p.channels === seen;
+        Object.assign(R, { sig: p.sig, items: [], names: new Set(), pages: new Set(), total: null, key: '',
+            stale: old ? p.channels : null, at: now, busyAt: 0, tries: 0, failed: false, guess: p.fetching || old ? 0 : now });
+    }
+    R.busyAt = p.fetching ? R.busyAt || now : 0;
+    if (p.fetching || p.channels === R.stale) return null;
+    if (R.pages.has(p.page)) {
+        // taken unseen, and here's page one again right after: that one was for the search before, this is ours
+        if (p.page || !R.guess || now - R.guess > 2500) return null;
+        R.items = []; R.names = new Set(); R.pages = new Set(); R.guess = 0; R.key = '';
+    }
+    R.pages.add(p.page);
+    R.stale = p.channels;
+    R.total = p.total; R.tries = 0; R.failed = false;
+    return p.channels.filter(c => c && c.name && !R.names.has(c.name) && R.names.add(c.name));
+}
+
+// An answer that never came (Fightcade runs one request per 300 ms and drops the one before; the server can stay
+// silent): ask again, twice at most. -> the page to ask for, or -1
+const LIST_LOST = 900, LIST_LATE = 3000, LIST_TRIES = 2;
+function lostPage(R, now) {
+    if (R.failed || R.tries > LIST_TRIES) return -1;
+    const lost = R.busyAt ? now - R.busyAt > LIST_LATE : R.total == null && now - R.at > LIST_LOST;
+    if (!lost) return -1;
+    R.tries++; R.at = now; R.busyAt = R.busyAt && now;
+    if (R.tries > LIST_TRIES) { R.failed = R.total == null; return -1; }
+    return R.pages.size ? Math.max(...R.pages) + 1 : 0;
+}
 
 const scReady = (sc) => !!(sc && typeof sc.requestChannels === 'function' && Array.isArray(sc.channels) && sc.$refs && sc.$refs.paginatedList);
 const filterSig = (sc) => [sc.textFilter || '', +sc.genreFilter || 0, +sc.systemFilter || 0, +sc.yearFilter || 0,
@@ -3023,21 +3122,30 @@ const filterSig = (sc) => [sc.textFilter || '', +sc.genreFilter || 0, +sc.system
 
 function syncResults(sc) {
     const list = sc.$refs.paginatedList;
-    const sig = filterSig(sc);
-    if (sig !== R.sig) {
-        R.sig = sig; R.items = []; R.names = new Set(); R.pages = new Set(); R.total = null;
-        R.stale = list.fetchingData ? null : sc.channels;        // what's on screen now belongs to the old search
-        R.key = '';
+    const now = Date.now();
+    const fresh = takeList(R, now, seenList, { sig: filterSig(sc), fetching: !!list.fetchingData, channels: sc.channels, page: sc.page, total: list.totalChannels });
+    seenList = sc.channels;
+    if (fresh) {
+        fresh.forEach(c => R.items.push(remember(plain(c))));
+        if (sc.channels[0]) noteShape('channel', null, Object.assign({}, sc.channels[0]));
+        return;
     }
-    if (list.fetchingData || sc.channels === R.stale) return;
-    if (R.pages.has(sc.page)) return;
-    R.pages.add(sc.page);
-    R.stale = sc.channels;
-    sc.channels.forEach(c => {
-        if (c && c.name && !R.names.has(c.name)) { R.names.add(c.name); R.items.push(remember(plain(c))); }
-    });
-    if (sc.channels[0]) noteShape('channel', null, Object.assign({}, sc.channels[0]));
-    R.total = list.totalChannels;
+    const again = lostPage(R, now);
+    if (again >= 0) askPage(sc, again);
+}
+
+function askPage(sc, page) {
+    LOG('the list of games is late, asking again', page);
+    try { sc.requestChannels(page); } catch (e) { LOG('requestChannels failed', e.message); }
+}
+
+// "Try again" under a list that never came
+function retryList() {
+    const sc = searchComp();
+    if (!scReady(sc)) return;
+    Object.assign(R, { failed: false, tries: 0, at: Date.now(), busyAt: 0, key: '' });
+    askPage(sc, 0);
+    tick();
 }
 
 function moreToLoad() { return R.total == null || R.items.length < R.total; }
@@ -3056,17 +3164,17 @@ function shownItems() {
     return a;
 }
 
-function cardHtml(c, i) {
+function cardHtml(c, i, title) {
     const joined = isJoinedName(c.name), fav = isFavName(c.name);
     const art = c.gameid ? artUrl(c.gameid) : '';
     const jb = joined ? '' : joinBlock(c), fb = favBlock(c);
     return `<div class="fcdCard${i != null ? ' pop' : ''}" data-name="${esc(c.name)}" data-art="${esc(art)}"${i != null ? ` style="animation-delay:${Math.min(i, 24) * 22}ms"` : ''}>
         <div class="fcdCardArt" style="background-image:url(&quot;${esc(art)}&quot;) !important"></div>
-        <div class="fcdCardPill"><span class="fcdDot"></span>${Number(c.clients || 0).toLocaleString('en-US')}${c.ranked ? '<span class="fcdRk">R</span>' : ''}${fav ? '<span class="fcdFv">' + fc.ui.ic('star', 'fill') + '</span>' : ''}</div>
-        <div class="fcdCardActs"><span data-act="${fb ? '' : 'fav'}" class="${fb ? 'dis' : ''}" title="${esc(fb)}">${fav ? fc.ui.ic('star', 'fill') + 'Unfav' : fc.ui.ic('star') + 'Fav'}</span>${joined
+        <div class="fcdCardPill"><span class="fcdDot"></span>${fc.fmt.num(c.clients)}${c.ranked ? '<span class="fcdRk">R</span>' : ''}${fav ? '<span class="fcdFv">' + fc.ui.ic('star', 'fill') + '</span>' : ''}</div>
+        <div class="fcdCardActs"><span data-act="${fb ? '' : 'fav'}" class="${fb ? 'dis' : ''}" title="${esc(fb)}">${fav ? fc.ui.ic('star', 'fill') + ET('Unfav') : fc.ui.ic('star') + ET('Fav')}</span>${joined
             ? '<span class="go" data-act="open">' + ET('Open') + '</span>'
             : `<span class="go${jb ? ' dis' : ''}" data-act="${jb ? '' : 'join'}" title="${esc(jb)}">${ET('Join')}</span>`}</div>
-        <div class="fcdCardInfo"><div class="fcdCardName">${esc(c.name)}</div>${c.system ? `<span class="fcdSys">${esc(c.system)}</span>` : ''}${joined ? '<span class="fcdJoined">' + fc.ui.ic('check') + ET('Joined') + '</span>' : ''}</div>
+        <div class="fcdCardInfo"><div class="fcdCardName" title="${esc(c.name)}">${esc(title || c.name)}</div>${c.system ? `<span class="fcdSys">${esc(c.system)}</span>` : ''}${joined ? '<span class="fcdJoined">' + fc.ui.ic('check') + ET('Joined') + '</span>' : ''}</div>
     </div>`;
 }
 
@@ -3074,7 +3182,7 @@ function resultsTitle(sc) {
     const L = filterLists();
     const parts = [];
     const g = +sc.genreFilter || 0, s = +sc.systemFilter || 0, y = +sc.yearFilter || 0;
-    if (sc.favorites) parts.push(T('Favourites'));
+    if (sc.favorites) parts.push(T('Favorites'));
     if (g > 0) parts.push(T(L.allGenres[g]));
     if (s > 0) parts.push(L.allSystems[s]);
     const years = glob()?.filtersOptions?.years;
@@ -3091,7 +3199,8 @@ function ensureResultsBox(content) {
     box.id = 'fcdResults';
     box.innerHTML = `<div class="fcdResBar"><div class="fcdResTitle"><span class="t"></span><span class="c"></span></div>
         <div class="fcdSeg"><span data-sort="players">${ET('Most players')}</span><span data-sort="az">A–Z</span></div>
-        <span class="fcdChip" data-chip="has">● ${ET('Has players')}</span><span class="fcdChip" data-chip="ranked">${fc.ui.ic('trophy')}${ET('Ranked only')}</span></div>
+        <span class="fcdChip" data-chip="has">● ${ET('Has players')}</span><span class="fcdChip" data-chip="ranked">${fc.ui.ic('trophy')}${ET('Ranked only')}</span>
+        <div class="fcdSeg fcdAs"><span data-as="line">${ET('Line')}</span><span data-as="grid">${ET('Grid')}</span></div></div>
         <div class="fcdResStatus"></div><div class="fcdResGrid"></div><div id="fcdResSentinel"></div>`;
     box.addEventListener('click', onResultsClick);
     content.appendChild(box);            // after FC's header and results; FC's results are hidden by CSS
@@ -3110,8 +3219,9 @@ function renderResults(wrap, sc) {
     // toolbar
     const setText = (sel, t) => { const el = box.querySelector(sel); if (el.textContent !== t) el.textContent = t; };
     setText('.fcdResTitle .t', resultsTitle(sc));
-    setText('.fcdResTitle .c', R.total != null ? R.total.toLocaleString('en-US') + (R.total === 1 ? ' game' : ' games') : '');
+    setText('.fcdResTitle .c', R.total != null ? gamesText(R.total) : '');
     box.querySelectorAll('.fcdSeg > span').forEach(s => s.classList.toggle('on', s.dataset.sort === R.sort));
+    box.querySelectorAll('.fcdAs > span').forEach(s => s.classList.toggle('on', s.dataset.as === (config.listAs === 'grid' ? 'grid' : 'line')));
     box.querySelector('[data-chip="has"]').classList.toggle('on', R.has);
     box.querySelector('[data-chip="ranked"]').classList.toggle('on', +sc.rankedFilter === 1);
 
@@ -3119,7 +3229,8 @@ function renderResults(wrap, sc) {
     const last = R.items[R.items.length - 1];
     const needAll = (R.sort === 'az' || R.has) && moreToLoad() && !(R.sort === 'players' && R.has && last && !(last.clients > 0));
     const sentinel = box.querySelector('#fcdResSentinel');
-    const nearEnd = sentinel.getBoundingClientRect().top < window.innerHeight + 700;
+    const inLine = libOn() && config.listAs !== 'grid';           // the line asks for more itself (its cases, not the hidden grid, run out)
+    const nearEnd = inLine ? !R.items.length : sentinel.getBoundingClientRect().top < window.innerHeight + 700;
     if ((needAll || nearEnd) && moreToLoad() && !(R.has && R.sort === 'players' && last && !(last.clients > 0))) requestMore(sc);
 
     const status = needAll && R.total ? T('Loading {n} / {total}…', { n: R.items.length.toLocaleString(fc.t.locale()), total: R.total.toLocaleString(fc.t.locale()) })
@@ -3128,8 +3239,19 @@ function renderResults(wrap, sc) {
 
     const grid = box.querySelector('.fcdResGrid');
     const shown = shownItems();
-    if (!R.items.length && (fetching || R.total == null)) {
+    const waiting = !R.items.length && !R.failed && (fetching || R.total == null);
+    const none = !shown.length && !waiting;
+    if (box.classList.contains('empty') !== none) box.classList.toggle('empty', none);
+    if (inLine && !none) { if (R.key !== 'line') { R.key = 'line'; R.lastView = ''; grid.innerHTML = ''; } return; }
+    if (waiting) {
         if (R.key !== 'skel') { R.key = 'skel'; grid.innerHTML = Array.from({ length: 12 }, () => '<div class="fcdCard fcdSkelCard"></div>').join(''); }
+        return;
+    }
+    if (R.failed && !R.items.length) {
+        if (R.key !== 'failed') {
+            R.key = 'failed';
+            grid.innerHTML = '<div class="fcdResEmpty" style="grid-column:1/-1">' + ET('Fightcade didn’t send the list of games.') + '<div class="again">' + fc.ui.btn(T('Try again'), { kind: 'sec', attrs: 'data-again="1"' }) + '</div></div>';
+        }
         return;
     }
     if (!shown.length) {
@@ -3144,13 +3266,14 @@ function renderResults(wrap, sc) {
     const key = view + '#' + state + '#' + shown.length + '#' + shown[shown.length - 1].name;
     if (key === R.key) return;
     const rendered = grid.querySelectorAll('.fcdCard:not(.fcdSkelCard)').length;
+    const titles = cardNames(shown.map(c => c.name));
     if (R.lastView === view && R.lastState === state && R.sort === 'players' && rendered && rendered < shown.length) {
         // the next page arrived: add it, the cards already there stay put
-        grid.insertAdjacentHTML('beforeend', shown.slice(rendered).map((c, i) => cardHtml(c, i)).join(''));
+        grid.insertAdjacentHTML('beforeend', shown.slice(rendered).map((c, i) => cardHtml(c, i, titles[c.name])).join(''));
     } else {
-        // new search / sort / filter pops in; a joined or favourited change just redraws
+        // new search / sort / filter pops in; a joined or favorited change just redraws
         const animate = R.lastView !== view;
-        grid.innerHTML = shown.map((c, i) => cardHtml(c, animate ? i : null)).join('');
+        grid.innerHTML = shown.map((c, i) => cardHtml(c, animate ? i : null, titles[c.name])).join('');
     }
     R.lastView = view;
     R.lastState = state;
@@ -3159,6 +3282,9 @@ function renderResults(wrap, sc) {
 
 function onResultsClick(e) {
     const sc = searchComp();
+    if (e.target.closest('[data-again]')) { retryList(); return; }
+    const as = e.target.closest('[data-as]');
+    if (as) { config.listAs = as.dataset.as; store.save(); R.key = ''; tick(); return; }
     const seg = e.target.closest('[data-sort]');
     if (seg) { R.sort = seg.dataset.sort; tick(); return; }
     const chip = e.target.closest('[data-chip]');
@@ -3194,6 +3320,7 @@ function setHtmlClass(name, on) {
 function tick() {
     if (!config.enabled) {
         ['fcd-on', 'fcd-browse', 'fcd-anim', 'fcd-tilt', 'fcd-glow', 'fcd-own-results', 'fcd-hub'].forEach(c => setHtmlClass(c, false));
+        libOff();
         closeQuick();
         closeGame();
         return;
@@ -3204,6 +3331,7 @@ function tick() {
     setHtmlClass('fcd-tilt', !!(config.tilt && config.animations));
     setHtmlClass('fcd-glow', !!config.tilt);
     const view = currentView();
+    if (view !== 'search') { const sc = searchComp(); if (sc) seenList = sc.channels; }
     setHtmlClass('fcd-browse', !!view);
     const left = railRight() + 'px';
     if (document.documentElement.style.getPropertyValue('--fcd-left') !== left) document.documentElement.style.setProperty('--fcd-left', left);
@@ -3216,8 +3344,13 @@ function tick() {
         const hi = document.querySelector('.welcomeWrapper .text-filter');
         if (hi && hi.value && quick.q === hi.value) { hi.value = ''; quick.q = ''; }
     } else if (quick.open) placeQuick();
-    if (view !== 'home') setHtmlClass('fcd-hub', false);
-    if (!view) { setHtmlClass('fcd-own-results', false); return; }
+    const lib = libOn() ? plugin('discover-library') : null;
+    if (view !== 'home' || lib) setHtmlClass('fcd-hub', false);
+    if (!view) { setHtmlClass('fcd-own-results', false); libOff(); return; }
+    setHtmlClass('fcd-libs', !!lib);
+    if (lib) {
+        if (tickLib(lib, view)) return;
+    } else libOff();
     if (config.tilt) updateAmbient(view);
     if (view === 'home') {
         setHtmlClass('fcd-own-results', false);
@@ -3244,6 +3377,116 @@ function tick() {
     }
 }
 
+/* ----------------------------------------------------- the game library (4.3) */
+// discover-library.js draws it; the data, the views and everything a click does stay here.
+
+const libLook = () => config.look === 'library' || (config.look !== 'cards' && !!(plugin('layout3') && plugin('layout3').is4 && plugin('layout3').is4()));
+let libBroke = false;            // it threw: the cards until Fightcade restarts, never an empty page
+function libOn() {
+    if (!config.enabled || libBroke || !libLook()) return false;
+    const lib = plugin('discover-library');
+    return !!(lib && lib.ready && lib.ready());
+}
+function libOff() {
+    ['fcd-lib', 'fcd-lib-list', 'fcd-lib-art'].forEach(c => setHtmlClass(c, false));
+    const lib = plugin('discover-library');
+    if (lib && lib.hide) lib.hide();
+}
+// -> true when the library is this view (else the page goes on as before: a results grid, or a search that isn't ready)
+function tickLib(lib, view) {
+    const home = view === 'home';
+    let content = null;
+    if (home) {
+        setHtmlClass('fcd-own-results', false);
+        content = document.querySelector('.welcomeWrapper > .contentWrapper');
+    } else {
+        const wrap = document.querySelector('.searchWrapper'), sc = searchComp();
+        if (scReady(sc) && config.listAs !== 'grid') {
+            setHtmlClass('fcd-own-results', true);
+            renderResults(wrap, sc);
+            content = wrap.querySelector(':scope > .contentWrapper');
+        }
+    }
+    if (!content) { libOff(); setHtmlClass('fcd-libs', true); return false; }
+    setHtmlClass('fcd-lib', home);
+    setHtmlClass('fcd-lib-list', !home);
+    setHtmlClass('fcd-lib-art', !!config.libArt);
+    try { lib.render(view, content); }
+    catch (e) { libBroke = true; LOG('the game library stopped, showing cards', e.stack || e.message); libOff(); return false; }
+    if (config.libArt) updateAmbient(view, lib);
+    return true;
+}
+
+// The most played games, 100 of them: Fightcade's own rows hold four. Asked the way its "All games" page asks, through
+// its own function but with our own place for the answer, so the search page keeps what it shows.
+// Only when you come to Discover and the list is over ten minutes old: Fightcade counts a request as you being there
+const TOP_PAGES = 2, TOP_TTL = 10 * 60000;
+let top = { at: 0, list: [], busy: false, ready: false };
+function askTop() {
+    const sc = searchComp();
+    if (top.busy || Date.now() - top.at < TOP_TTL) return;
+    const fn = sc && sc.$options && sc.$options.methods && sc.$options.methods.requestChannels;
+    if (typeof fn !== 'function') { top.ready = true; return; }
+    const got = [];
+    top.busy = true; top.at = Date.now();
+    const finish = () => {
+        if (!top.busy) return;
+        clearTimeout(timer);
+        top.busy = false; top.ready = true;
+        if (got.length) top.list = got; else top.at = Date.now() - TOP_TTL + 60000;      // nothing came: again in a minute
+    };
+    const timer = setTimeout(finish, 6000);
+    const ask = (page) => {
+        // Fightcade's function runs once per 300 ms for everyone, the last call wins: asking now would swallow the
+        // list you just opened
+        if ((root() || {}).activeChannelId === 'search-channel') { finish(); return; }
+        const me = { favorites: false, textFilter: '', genreFilter: 0, yearFilter: 0, systemFilter: 0, rankedFilter: 0, genres: [], years: [], systems: [], channels: [], page: 0,
+            $refs: { paginatedList: { startFetching() {}, endFetching(title, chans, at, total) {
+                (Array.isArray(chans) ? chans : []).forEach(c => { if (c && c.name) got.push(remember(plain(c))); });
+                if (!top.busy) return;
+                if (page + 1 < TOP_PAGES && got.length && got.length < total) setTimeout(() => ask(page + 1), 350); else finish();
+            } } } };
+        try { fn.call(me, page); } catch (e) { LOG('no list of popular games', e.message); finish(); }
+    };
+    ask(0);
+}
+
+// what the library may use. `config` is read through a function: a restored backup swaps the object
+const _lib = {
+    config: () => config, tick: () => tick(), nav: navTo, important,
+    bareName, cardNames, initials, artUrl, avatarUrl, tagColor, rankPill, playerBits, durText, ago, clock, dayName, countdown, tileRank,
+    logo: (s) => { const l = plugin('system-logos'); return l && l.url ? l.url(s) || '' : ''; },
+    isMe: (n) => n === myName(), isJoined: isJoinedName, isFav: isFavName, joinBlock, favBlock, gameOf,
+    joined: (name) => joinedChannels().find(x => (x.name || x.id) === name) || null,
+    inMatch: () => fc.app.inMatch(myName()),
+    // who's in a game: counted from the people you can see when you're in it, else what Fightcade's list said
+    playing: (c) => { const n = isJoinedName(c.name) ? onlineIn(c.name) : 0; return n || (c.clients != null ? c.clients : null); },
+    yourGames, channelByName: (name, rom) => channelByName(name, rom), channelFromCard, liveMatches, canWatch, watch,
+    people: () => { const fr = plugin('friends'); return { friends: fr && fr.list ? friendsNow(fr.list(), users()) : [], rivals: rivalsOnline(historySets(), users(), myName(), Date.now()) }; },
+    events: () => { const evm = plugin('events'); return evm && evm.upcoming ? eventsWeek(evm.upcoming(), Date.now(), true, 400).slice(0, 40) : []; },
+    browse() {
+        const L = filterLists();
+        const at = (key, label, icon, color, group, hint) => ({ key, label, icon, color, group, hint });
+        return [at('fav', T('Favorites'), svgIcon('star'), '#9a6a12', T('Your games'), T('The games you starred')), at('all', T('All games'), svgIcon('pad'), '#3b414d', 'Fightcade', T('Every game on Fightcade'))]
+            .concat(COMMON_GENRES.filter(g => L.genres.includes(g)).concat(L.genres.filter(g => !COMMON_GENRES.includes(g))).map(g => at('g:' + g, T(g), svgIcon(GENRE_ICON[g] || 'pad'), '#2f5d8a', T('Genre'))))
+            .concat(L.systems.map(s => { const u = _lib.logo(s); return at('s:' + s, s, u ? '<img src="' + u + '" alt="" draggable="false">' : '<strong>' + esc(SYSTEM_TAG[s] || initials(s)) + '</strong>', tagColor(s), T('System')); }));
+    },
+    results() {
+        const sc = searchComp();
+        if (!scReady(sc)) return null;
+        return { sig: R.sig + '|' + R.sort + '|' + R.has, title: resultsTitle(sc), items: shownItems(), total: R.has ? 0 : R.total || 0, busy: !!sc.$refs.paginatedList.fetchingData,
+            loading: !R.items.length && !R.failed && (!!sc.$refs.paginatedList.fetchingData || R.total == null), failed: R.failed && !R.items.length };
+    },
+    more: () => { const sc = searchComp(); if (scReady(sc)) requestMore(sc); },
+    askTop, topGames: () => top.list, topReady: () => top.ready,
+    myGamesKey: () => (localUser().channels || []).join('\n') + '#' + (localUser().favoritesChannels || []).join('\n'),
+    hubOf: (it) => { const p = _lib.people(); return hubOf(it, liveMatches(), p.friends, p.rivals); },
+    hubMatchHtml, hubFriendHtml, hubRivalHtml, hubAct,
+    run: runAction, openGame, gameOpen, closeGame, find: hubFind, canFind: () => !!plugin('find-match'),
+    challenge: challengeNow, eventAct,
+    scout: (name, rect) => { const sc = plugin('scout'); if (sc && sc.openCard) sc.openCard(name, rect, 'right'); }
+};
+
 /* ------------------------------------------------------------------- module */
 
 function start(f) {
@@ -3266,19 +3509,25 @@ function start(f) {
     fc.watch(tick);
     fc.tick(tick, 300);
     fc.on('friends:changed', () => { yoursKeys = ''; tick(); });
+    fc.on('layout:changed', () => tick());
     const redo = () => { yoursKeys = ''; liveKeys = ''; document.querySelectorAll('.fcdXRow').forEach(r => { r.__keys = ''; r.__at = 0; }); tick(); };
     const opt = (key, label, hint, show) => ({ key, type: 'switch', label, hint, show, onChange: redo });
     fc.settings.block({
         id: 'discover', section: 'search', title: 'Discover', hint: '— the search tab', store, order: 10,
         fields: [
             opt('enabled', 'Discover layout', 'Sidebar, spotlight, instant search, game pages, card rows'),
-            opt('hub', 'Your main game first', 'The game you play most, on top: who’s on, live sets with Watch, your friends and rivals there', (d) => d.enabled),
-            opt('yourGames', 'Your games row', 'Played, joined and favourite games up top', (d) => d.enabled),
+            { key: 'look', type: 'select', label: 'Look', hint: 'Game library: your games stand in a line like on a console. Cards: rows of cards', show: (d) => d.enabled, onChange: redo,
+                options: [['auto', 'Match the layout'], ['library', 'Game library'], ['cards', 'Cards']] },
+            opt('pad', 'Controller', 'Browse the library with a controller or arcade stick. Only on this page, and never during a match', (d) => d.enabled && libLook()),
+            opt('libSounds', 'Menu sounds', 'Soft sounds when you move and pick, at your Sound effects volume', (d) => d.enabled && libLook()),
+            opt('libArt', 'Game art behind the page', 'The picked game’s picture, blurred. Goes over your own background on this page', (d) => d.enabled && libLook()),
+            opt('hub', 'Your main game first', 'The game you play most, on top: who’s on, live sets with Watch, your friends and rivals there', (d) => d.enabled && !libLook()),
+            opt('yourGames', 'Your games row', 'Played, joined and favorite games up top', (d) => d.enabled),
             opt('liveRow', 'Live now row', 'Matches in your channels, with Watch', (d) => d.enabled),
             opt('friendsRow', 'Friends playing now', 'Friends in your channels: who’s in a match, with Watch', (d) => d.enabled),
             opt('rivalsRow', 'Rivals online', 'People you’ve played lately who are free now, with Challenge', (d) => d.enabled),
             opt('eventsRow', 'Events this week', 'Upcoming tournaments with countdowns and reminder bells', (d) => d.enabled),
-            opt('tilt', '3D tilt & glow', 'Cards tilt toward the mouse, the page glows in the game’s colours', (d) => d.enabled),
+            opt('tilt', '3D tilt & glow', 'Cards tilt toward the mouse, the page glows in the game’s colours', (d) => d.enabled && !libLook()),
             opt('animations', 'Animations', 'Off = no motion', (d) => d.enabled)
         ]
     });
@@ -3296,10 +3545,11 @@ const api = {
     _openGame: (name) => openGame(channelByName(name)),
     _liveMatches: () => liveMatches(),
     _hub: () => hubNow,
+    _lib,
     _state: () => ({ spot, R, quick, game, amb }),
     get _config() { return config; }
 };
 
-module.exports = { id: 'discover', name: 'Search tab (Discover)', start, friendsNow, rivalsOnline, eventsWeek, nextBand, hubGame, hubOf, hubShown };
+module.exports = { id: 'discover', name: 'Search tab (Discover)', start, friendsNow, rivalsOnline, eventsWeek, cardNames, whenLabel, nextBand, hubGame, hubOf, hubShown, takeList, lostPage };
 Object.keys(api).forEach(k => { if (!(k in module.exports)) Object.defineProperty(module.exports, k, Object.getOwnPropertyDescriptor(api, k)); });
 

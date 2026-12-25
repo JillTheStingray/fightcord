@@ -83,6 +83,10 @@ function keysOf(code, file) {
             if (i === 1) add(m[2], line);
         }
     });
+    // ui.btn(on ? 'Edit' : 'Add', …): both of them
+    const eitherRe = /\bui\.(?:btn|chip|toast)\((?=\s*[^'"`\s])/g;
+    let em;
+    while ((em = eitherRe.exec(c))) firstArgLiterals(c, eitherRe.lastIndex).filter(l => !/^['"][a-z0-9]+(-[a-z0-9]+)+['"]$/.test(l)).forEach(l => add(l, c.slice(0, em.index).split('\n').length));
     // ui.tile(value, 'caption'): skip the first argument (it often has commas of its own)
     const tileRe = /\bui\.tile\(/g;
     let tm;

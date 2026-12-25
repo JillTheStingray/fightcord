@@ -169,10 +169,11 @@
 
     // original names still visible anywhere on the live page (text, attributes, our own UI)
     window.__demoLeaks = function () {
-        // everything a viewer could see or inspect, minus scripts and inline image data
+        // everything a viewer could see or inspect, minus scripts and inline image data (and the country picker's fixed
+        // country names: "Costa Rica" isn't the player Costa)
         const parts = [];
         const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-        while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('script, style')) parts.push(walker.currentNode.textContent);
+        while (walker.nextNode()) if (!walker.currentNode.parentElement.closest('script, style, .fcfCty .cr')) parts.push(walker.currentNode.textContent);
         document.body.querySelectorAll('*').forEach(el => {
             if (el.closest('script')) return;
             [...el.attributes].forEach(at => { if (!/^data:/.test(at.value) && at.name !== 'class') parts.push(at.value); });

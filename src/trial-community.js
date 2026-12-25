@@ -640,7 +640,7 @@ html.l4 #ghHub .tcTitle { font: 400 18px/1.1 var(--l4-display); letter-spacing: 
 #tcEd .tcMot.on { background: var(--fc-accent); color: var(--fc-on-accent, #fff); }
 #tcEd .tcMot.on .tcIco { stroke: var(--fc-on-accent, #fff); }
 #tcEd .tcMot.on .tcIco .hd { fill: var(--fc-on-accent, #fff); }
-#tcEd .tcMot:focus-visible { outline: 2px solid var(--fc-accent); outline-offset: 1px; }
+html.fc-keys #tcEd .tcMot:focus { outline: 2px solid var(--fc-accent); outline-offset: 1px; }
 html.l4 #tcEd .tcMot { border-radius: 2px; }
 #tcEd .tcUp .fc-ic { transform: rotate(180deg); }
 #tcEd .tcStep .rec { display: inline-flex; color: var(--fc-danger, #ed4245); margin-right: 4px; }
@@ -658,7 +658,7 @@ html.l4 #tcEd .tcMot { border-radius: 2px; }
 #tcEd .tcAdd { min-width: 34px; height: 28px; padding: 0 7px; margin-left: 4px; border: 0; border-radius: 5px; cursor: pointer;
     font: 700 12px/28px var(--fc-font); color: var(--fc-text); background: var(--fc-btn); }
 #tcEd .tcAdd:hover { background: var(--fc-accent); color: var(--fc-on-accent, #fff); }
-#tcEd .tcAdd:focus-visible { outline: 2px solid var(--fc-accent); outline-offset: 1px; }
+html.fc-keys #tcEd .tcAdd:focus { outline: 2px solid var(--fc-accent); outline-offset: 1px; }
 #tcEd .tcMove { display: flex; align-items: center; min-height: 34px; padding: 3px 0; }
 #tcEd .tcMove + .tcMove { box-shadow: inset 0 1px 0 var(--fc-tint-1); }
 #tcEd .tcMove .nm { min-width: 0; margin-right: 8px; font-size: var(--fc-fs-ui); font-weight: 600; color: var(--fc-text); }
@@ -671,7 +671,7 @@ html.l4 #tcEd .tcMot { border-radius: 2px; }
 #tcEd .tcCheck { display: flex !important; align-items: center; color: var(--fc-text) !important; }
 #tcEd .tcCheck input { margin: 0 8px 0 0; }
 html.l4 #tcEd .tcCol { border-radius: 3px; }
-html.l4 #tcEd h4 { font: 400 17px/1.1 var(--l4-display); letter-spacing: .04em; }
+html.l4 #tcEd h4 { font: 700 15px/1.1 var(--fc-font); letter-spacing: .01em; }
 html.l4 #tcEd .tcStep { border-radius: 2px; border-left: 3px solid var(--fc-accent); }
 html.l4 #tcEd .tcStep .no { font: 400 18px/1 var(--l4-display); }
 html.l4 #tcEd .tcPickTabs span, html.l4 #tcEd .tcAdd { border-radius: 2px; }

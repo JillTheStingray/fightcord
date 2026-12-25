@@ -113,8 +113,11 @@ const ftFor = (lower) => knownFt(lower) || 3;
 // a game id for the channel on screen (also in casual rooms)
 const gameId = () => fc.app.activeGameId() || null;
 
-async function loadScout(name) {
-    const gameid = gameId();
+// channel: the game to look them up in (a set or a challenge has its own), else the one on screen
+async function loadScout(name, channel) {
+    const chan = channel ? fc.app.channel(channel) : null;
+    const gameid = (chan && chan.gameid) || gameId();
+    const rankIn = (n) => { if (!chan) { const i = fc.app.userInfo(n); return (i && i.rank) || 0; } const u = fc.app.user(n)[1]; return +((u && u.channelRank && u.channelRank[chan.id]) || 0); };
     const out = { game: null, form: { w: 0, l: 0 }, h2h: { w: 0, l: 0, last: null }, recent: [], scored: 0 };
     try {
         const me = fc.app.me();
@@ -135,15 +138,13 @@ async function loadScout(name) {
 
         // ELO (real, or estimated from rank + leaderboard spot) and the odds
         const lower = name.toLowerCase();
-        const info = fc.app.userInfo(name);
         out.lb = board ? board.get(lower) || null : null;
         // a real number when Fightcade sent one (fc.elo: Patreon supporters), else estimated
-        out.elo = fc.data.eloFor(name, (gi && gi.rank) || (info && info.rank) || 0, board, (gi && (gi.elo || gi.rating)) || fc.elo.value(name, gameid));
+        out.elo = fc.data.eloFor(name, (gi && gi.rank) || rankIn(name), board, (gi && (gi.elo || gi.rating)) || fc.elo.value(name, gameid));
         if (me && me.toLowerCase() !== lower) {
             const mu = fc.data.pickUser(meJson);
             const mgi = mu && mu.gameinfo && gameid ? mu.gameinfo[gameid] : null;
-            const mine = fc.app.userInfo(me);
-            out.myElo = fc.data.eloFor(me, (mgi && mgi.rank) || (mine && mine.rank) || 0, board, (mgi && (mgi.elo || mgi.rating)) || fc.elo.value(me, gameid));
+            out.myElo = fc.data.eloFor(me, (mgi && mgi.rank) || rankIn(me), board, (mgi && (mgi.elo || mgi.rating)) || fc.elo.value(me, gameid));
             if (out.elo && out.myElo) out.odds = fc.data.winOdds(out.myElo.elo, out.elo.elo, ftFor(lower));
         }
         const rows = fc.data.pickRows(quarkJson);
@@ -347,7 +348,7 @@ const CSS = `
 .fcsc b.down { color: var(--fc-danger); }
 .fcsc-recent { margin-top: 8px; font-size: var(--fc-fs-ui); }
 .fcsc-recent > summary { cursor: pointer; font: 600 var(--fc-fs-ui)/18px var(--fc-font); color: var(--fc-muted); outline: none; }
-.fcsc-recent > summary:focus-visible { box-shadow: var(--fc-ring); border-radius: var(--fc-r1); }
+html.fc-keys .fcsc-recent > summary:focus { box-shadow: var(--fc-ring); border-radius: var(--fc-r1); }
 .fcsc-recent > summary:hover { color: var(--fc-text); }
 .fcsc-sets { width: 100%; margin-top: 4px; border-collapse: collapse; table-layout: fixed; }
 .fcsc-sets td { padding: 3px 0; }
@@ -486,7 +487,7 @@ const api = {
     openCard: (name, rect, side) => openCard(name, rect, side),
     closeCard,
     mention: (name) => fc.app.mention(name),
-    scoutData: (name) => loadScout(name),
+    scoutData: (name, channel) => loadScout(name, channel),
     // 4.0: the 2x2 numbers for the match panel
     sectionsHtml: (name, data) => sectionsHtml(name, data),
     recentOpponents,

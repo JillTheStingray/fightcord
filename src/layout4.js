@@ -126,6 +126,8 @@ function afterHtml() {
     const dElo = st.eloStart && st.eloEnd ? st.eloEnd - st.eloStart : 0;
     const ms = mod('match-screens'), nt = mod('notes');
     const rematch = !!(st.opp && ms && ms.challenge && !(ms._config && ms._config.rematch === false));
+    // a set from another game than the one on screen says which
+    const other = st.channel && st.channel !== fc.app.activeChannelId() ? String(st.channel).replace(/\s*\([^)]*\)\s*$/, '') : '';
     const acts = [];
     if (rematch) acts.push(fc.ui.btn('Rematch', { icon: 'swords', act: 'l4-rematch', cls: 'fc-grow', title: T('Challenge {name} again', { name: st.opp }) }));
     if (nt && nt.editMatchup && st.oppChar) acts.push(fc.ui.btn('', { kind: 'sec', icon: 'note', act: 'l4-munote', title: T('Your note on {char}', { char: st.oppChar }) }));
@@ -134,8 +136,9 @@ function afterHtml() {
     return head('Your last set', `<span class="l4X" data-l4="after-x" title="${E(T('Dismiss'))}">${fc.ui.ic('close')}</span>`) +
         `<div class="l4After ${res}">
             <div class="top"><span class="res">${E(label)}</span>${known ? `<b class="score">${st.mine}<i>–</i>${st.theirs}</b>` : ''}${st.ft ? `<em>FT${st.ft}</em>` : ''}</div>
+            ${other ? `<div class="game" title="${E(st.channel)}">${E(other)}</div>` : ''}
             <div class="vs">${face(st.myChar)}<span class="v">vs</span>${face(st.oppChar)}<span class="opp"><b>${E(st.opp || '')}</b>${st.oppChar ? `<small>${E(st.oppChar)}</small>` : ''}</span></div>
-            ${dElo ? `<div class="elo">ELO ${E(st.eloStart.toLocaleString('en-US'))} → ${E(st.eloEnd.toLocaleString('en-US'))} <em class="${dElo > 0 ? 'up' : 'down'}">${dElo > 0 ? '+' : '−'}${Math.abs(dElo)}</em></div>` : ''}
+            ${dElo ? `<div class="elo">ELO ${E(fc.fmt.num(st.eloStart))} → ${E(fc.fmt.num(st.eloEnd))} <em class="${dElo > 0 ? 'up' : 'down'}">${dElo > 0 ? '+' : '−'}${Math.abs(dElo)}</em></div>` : ''}
         </div>` + (acts.length ? `<div class="l4Acts">${acts.join('')}</div>` : '');
 }
 
@@ -390,7 +393,7 @@ html.l4 #l3Panel .l3St { border-radius: 2px; }
 html.l4 .cbnBanner { height: 84px; }
 html.l4 .cbnArt { width: 76px; height: 57px; border-radius: 3px; clip-path: var(--l4-cut-sm); }
 html.l4 .cbnName { font: 400 28px/1.05 ${D}; letter-spacing: .01em; text-shadow: 0 2px 0 rgba(0,0,0,.45); }
-html.l4 .cbnRanked { font: 400 12px/18px ${D}; letter-spacing: .08em; padding: 0 9px 0 7px; border-radius: 0; vertical-align: 5px;
+html.l4 .cbnRanked { font: 700 12px/18px var(--fc-font); letter-spacing: .01em; padding: 0 9px 0 7px; border-radius: 0; vertical-align: 5px;
     color: var(--dc-on-accent, #14100a); background: var(--fc-accent); clip-path: var(--l4-cut-sm); }
 html.l4 .cbnBanner.slim { height: 48px; }
 html.l4 .cbnBanner.slim .cbnName { font-size: 22px; }
@@ -405,7 +408,7 @@ html.l4 body .chatInput input.input { border-radius: 6px !important; height: 50p
 html.l4 body .chatInput input.input:focus { box-shadow: inset 0 0 0 1px var(--dc-input-edge), inset 0 -2px 0 var(--fc-accent) !important; }
 /* the member list: rows as plates */
 html.l4 body .usersListWrapper .userItem.fcm-row, html.l4 body .usersListWrapper .userItem { border-radius: 4px !important; }
-html.l4 body .usersListWrapper .userItem .fcm-gh { font: 400 13px/26px ${D} !important; letter-spacing: .06em !important; }
+html.l4 body .usersListWrapper .userItem .fcm-gh { font: 700 13px/26px var(--fc-font) !important; letter-spacing: .01em !important; }
 
 /* ============ room for the match panel ============ */
 html.l4.l4-mp body #app { padding-right: var(--l4-w) !important; box-sizing: border-box !important; }
@@ -440,7 +443,7 @@ html.l4.l4-strip #l4Match.open .l4Fold { transform: none; }
 #l4Match .l4Sec[hidden] { display: none; }
 #l4Match .l4H { display: flex; align-items: center; height: 24px; margin: 0 0 8px; padding-left: 10px; position: relative; }
 #l4Match .l4H::before { content: ''; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px; background: var(--fc-accent); transform: skewX(-12deg); }
-#l4Match .l4H b { flex: 1 1 auto; min-width: 0; font: 400 16px/24px ${D}; letter-spacing: .04em; color: var(--dc-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#l4Match .l4H b { flex: 1 1 auto; min-width: 0; font: 700 15px/24px var(--fc-font); letter-spacing: .01em; color: var(--dc-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #l4Match .l4H .r { flex: none; display: inline-flex; align-items: center; font-size: var(--fc-fs-sm); color: var(--dc-muted); }
 #l4Match .l4H .r b { flex: none; font: inherit; color: var(--dc-head); }
 #l4Match .l4None { padding: 2px 0 0 10px; font-size: var(--fc-fs-sm); color: var(--dc-muted); }
@@ -476,7 +479,7 @@ html.l4 .l4Meter .segs i.u { background: var(--dc-active); }
 
 /* ---- find a match: the panel's main button */
 #l4Match .l4Go { display: flex; align-items: center; justify-content: center; height: 42px; margin-bottom: 10px; cursor: pointer; user-select: none;
-    font: 400 17px/42px ${D}; letter-spacing: .05em; color: var(--dc-on-accent, #11100c); background: var(--fc-accent); clip-path: var(--l4-cut);
+    font: 700 15px/42px var(--fc-font); letter-spacing: .01em; color: var(--dc-on-accent, #11100c); background: var(--fc-accent); clip-path: var(--l4-cut);
     transition: filter var(--fc-fast) ease, transform var(--fc-fast) var(--fc-ease); }
 #l4Match .l4Go:hover { filter: brightness(1.1); }
 #l4Match .l4Go:active { transform: translateY(1px); }
@@ -508,7 +511,7 @@ html.l4 .l4Meter .segs i.u { background: var(--dc-active); }
 #l4Match .l4Goal { margin-bottom: 9px; }
 #l4Match .l4Goal .t { display: flex; align-items: baseline; margin-bottom: 4px; font-size: var(--fc-fs-sm); }
 #l4Match .l4Goal .t span { flex: 1 1 auto; min-width: 0; color: var(--dc-text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-#l4Match .l4Goal .t em { flex: none; margin-left: 8px; font: 400 14px/1 ${D}; font-style: normal; letter-spacing: .03em; color: var(--dc-muted); }
+#l4Match .l4Goal .t em { flex: none; margin-left: 8px; font: 700 13px/1 var(--fc-font); font-style: normal; letter-spacing: .01em; color: var(--dc-muted); }
 #l4Match .l4Goal .t em .fc-ic { width: 14px; height: 14px; color: var(--fc-success); }
 #l4Match .l4Goal .bar { height: 6px; background: var(--dc-select); transform: skewX(-20deg); overflow: hidden; }
 #l4Match .l4Goal .bar u { display: block; height: 100%; background: var(--fc-accent); transform-origin: left; transition: transform var(--fc-slow) var(--fc-ease); }
@@ -519,12 +522,12 @@ html.l4 .l4Meter .segs i.u { background: var(--dc-active); }
 #l4Match .l4Vs .p { flex: 0 1 auto; min-width: 0; max-width: 92px; font-weight: 600; color: var(--dc-head); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer; }
 #l4Match .l4Vs .p:hover { text-decoration: underline; }
 #l4Match .l4Vs .fc-tag { margin-left: 4px; }
-#l4Match .l4Vs .v { flex: none; margin: 0 7px; font: 400 12px/1 ${D}; letter-spacing: .05em; color: var(--dc-muted); }
+#l4Match .l4Vs .v { flex: none; margin: 0 7px; font: 700 12px/1 var(--fc-font); letter-spacing: .01em; color: var(--dc-muted); }
 
 /* ---- scout */
 #l4Match .l4Who { display: flex; align-items: center; margin-bottom: 10px; cursor: pointer; }
 #l4Match .l4Who .fc-avatar { flex: none; margin-right: 10px; }
-#l4Match .l4Who .who > b { font: 400 18px/1.1 ${D}; letter-spacing: .02em; color: var(--dc-head); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#l4Match .l4Who .who > b { font: 700 16px/1.2 var(--fc-font); color: var(--dc-head); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 #l4Match .l4Who .who .fc-flag { width: 16px; margin-right: 6px; }
 #l4Match .l4Scout .fc-stats { margin: 0; }
 #l4Match .l4Scout .fcsc-recent { margin-top: 8px; font-size: var(--fc-fs-sm); }
@@ -535,6 +538,14 @@ html.l4 .l4Meter .segs i.u { background: var(--dc-active); }
 /* ============ Fightcord's own pieces (fc.ui) in the 4.0 look ============ */
 html.l4 .fc-btn:not(.sec):not(.ghost):not(.icon):not(.danger):not(.success) { clip-path: var(--l4-cut-sm); border-radius: 0; }
 html.l4 .fc-btn { border-radius: 4px; }
+/* 4.2: the main button is the accent here (Invite, Accept... were still the old purple) */
+html.l4 .fc-btn.brand { background: var(--fc-accent); color: var(--dc-on-accent, #14100a); box-shadow: none; }
+/* a DM or lobby is open: it's the one that looks selected, not the game under it */
+html.l4.fclb-open body .channelItemWrapper .channelItem.active { box-shadow: none !important; }
+html.fclb-open body .channelItemWrapper .channelItem.active::before { height: 0 !important; margin-top: 0 !important; }
+html.fclb-open.dc-layout body .channelItemWrapper .channelItem:not(.dc-art).active:not(:hover) { background-color: var(--dc-select) !important; }
+html.fclb-open.dc-layout body .channelItemWrapper .channelItem.active:not(:hover) .channelItemName::before { color: var(--dc-text) !important; }
+html.l4:not(.dc-dens-compact):not(.dc-dens-spacious) body .chatContent .messageWrapper.chat:not(.fcx-gap):not(.fcx-new-first) { margin-top: 13px; }
 html.l4 .fc-page-h .tt { font: 400 26px/1.1 ${D}; letter-spacing: .03em; }
 /* pages (stats, game hub, friends...): a taller header plate, the title behind the accent bar, square cards */
 html.l4 .fc-page { background: var(--dc-bg1, var(--fc-s3)); }
@@ -543,7 +554,7 @@ html.l4 .fc-page-h .t { position: relative; padding-left: 14px; }
 html.l4 .fc-page-h .t::before { content: ''; position: absolute; left: 0; top: 4px; bottom: 4px; width: 4px; background: var(--fc-accent); transform: skewX(-12deg); }
 html.l4 .fc-page-h .t > .fc-ic { display: none; }
 html.l4 .fc-card { border-radius: 5px; box-shadow: inset 0 0 0 1px var(--dc-divider); }
-html.l4 .fc-card-h { font: 400 15px/1.2 ${D}; letter-spacing: .04em; color: var(--dc-head); }
+html.l4 .fc-card-h { font: 700 14px/1.2 var(--fc-font); letter-spacing: .01em; color: var(--dc-head); }
 html.l4 .fc-tile { border-radius: 5px; }
 html.l4 .fc-tabs { border-radius: 4px; }
 html.l4 .fc-tab { border-radius: 3px; }
@@ -595,11 +606,12 @@ html.l4 .fc-cardpop { border-radius: 6px !important; box-shadow: 0 0 0 1px var(-
 #l4Match .l4After .score { margin-left: 14px; font: 400 34px/1 ${D}; letter-spacing: .03em; color: var(--dc-head); font-weight: 400; }
 #l4Match .l4After .score i { margin: 0 6px; font-style: normal; color: var(--dc-faint, var(--dc-muted)); }
 #l4Match .l4After .top em { margin-left: auto; font-style: normal; font-size: var(--fc-fs-sm); color: var(--dc-muted); }
+#l4Match .l4After .game { margin-top: 8px; font-size: var(--fc-fs-sm); color: var(--dc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #l4Match .l4After .vs { display: flex; align-items: center; margin-top: 10px; }
 #l4Match .l4After .vs .fc-mu-face { border-radius: 4px; }
-#l4Match .l4After .vs .v { margin: 0 6px; font: 400 14px/1 ${D}; color: var(--dc-muted); }
+#l4Match .l4After .vs .v { margin: 0 6px; font: 700 13px/1 var(--fc-font); color: var(--dc-muted); }
 #l4Match .l4After .opp { min-width: 0; display: flex; flex-direction: column; margin-left: 10px; }
-#l4Match .l4After .opp b { font: 400 17px/1.15 ${D}; letter-spacing: .02em; color: var(--dc-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#l4Match .l4After .opp b { font: 700 15px/1.15 var(--fc-font); letter-spacing: .01em; color: var(--dc-head); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #l4Match .l4After .opp small { font-size: var(--fc-fs-sm); color: var(--dc-muted); }
 #l4Match .l4After .elo { margin-top: 8px; font-size: var(--fc-fs-sm); color: var(--dc-muted); }
 #l4Match .l4After .elo em { margin-left: 4px; font-style: normal; font-weight: 700; }

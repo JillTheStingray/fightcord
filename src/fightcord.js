@@ -84,13 +84,14 @@ function groupPlugins(list) {
 }
 
 const PLUGINS = [
-    ['discord-theme.js', N_('Discord theme')], ['branding.js', N_('FightCord logo')], ['discover.js', N_('Search tab (Discover)')], ['chat-extras.js', N_('Chat extras')],
+    ['discord-theme.js', N_('Discord theme')], ['branding.js', N_('FightCord logo')], ['discover.js', N_('Search tab (Discover)')], ['discover-library.js', N_('Discover: game library')], ['chat-extras.js', N_('Chat extras')],
     ['translate.js', N_('Translator')], ['emoji.js', N_(':emoji: shortcodes')], ['fontstyle.js', N_('Chat font styles')],
     ['member-list.js', N_('Member list')], ['scout.js', N_('Scout card, ELO & odds')], ['challenge-filters.js', N_('Challenge filters')], ['find-match.js', N_('Find a match')], ['discord-link.js', N_('Discord challenges')],
     ['match-screens.js', N_('Match screens & session tracker')], ['stats.js', N_('Stats, head-to-head & share card')],
     ['analytics.js', N_('Match analytics')], ['progress.js', N_('Rank & ELO history')], ['goals.js', N_('Training goals')], ['feed.js', N_('Lobby feed')], ['welcome.js', N_('Welcome screen & tour')], ['events.js', N_('Event reminders')], ['friends.js', N_('Friends')], ['notes.js', N_('Player notes & tags')],
     ['challenge-card.js', N_('Challenge card')], ['channel-banner.js', N_('Channel banner')], ['hover-cards.js', N_('Member hover cards')],
     ['profile-card.js', N_('Profile popout')], ['context-menu.js', N_('Right-click menu')], ['inbox.js', N_('Notification inbox')], ['backgrounds.js', N_('Animated backgrounds')], ['music.js', N_('Background music')], ['discord-rpc.js', N_('Discord status')], ['streamer.js', N_('Streamer mode & OBS overlay')], ['login-screen.js', N_('Login screen')], ['emu-skin.js', N_('Emulator overlay')], ['game-hub.js', N_('Game hub (Rankings, Replays, Events, Profile)')], ['presence.js', N_('Fightcord players (who has Fightcord)')], ['headcount.js', N_('Fightcord player count')], ['rank-icons.js', N_('Rank icons')], ['system-logos.js', N_('System logos')], ['voice.js', N_('Voice chat with opponents')], ['lobbies.js', N_('Private lobbies')], ['uploads.js', N_('Pictures in chat')], ['layout3.js', N_('Fightcord layout (title bar, your panel)')], ['layout4.js', N_('Match panel (4.0 layout)')], ['switcher.js', N_('Quick switcher & shortcuts')],
+    ['backup.js', N_('Automatic backups')], ['saved-replays.js', N_('Saved replays')], ['lobby-tournament.js', N_('Lobby tournaments')],
     ['snapshot.js', N_('Snapshot tool (dev)')]
 ];
 
@@ -301,7 +302,9 @@ function paneHtml(id) {
     }
     if (id === 'backup') {
         return `<h2>${ET('Backup & restore')}</h2>
-            <p class="lead">${ET('Every Fightcord setting in one file: theme, friends, notes, filters, member list, music choice… (Not the match history or your music files — those stay in the Fightcord folder.)')}</p>
+            <p class="lead">${ET('Every Fightcord setting in one file, with your match, rank and feed history. Your own pictures, sounds and music files aren’t in it.')}</p>
+            ${autoBackupHtml()}
+            <h3>${ET('By hand')}</h3>
             <div class="fcordBtns">${fc.ui.btn('Back up my settings', { icon: 'download', act: 'backup' })}
                 ${fc.ui.btn('Restore from a file…', { kind: 'sec', icon: 'refresh', act: 'restore' })}
                 <input type="file" class="fcordRestoreFile" accept=".json,application/json" style="display:none"></div>
@@ -572,6 +575,10 @@ function onModalClick(e) {
     else if (act === 'repo') openExternal('https://github.com/' + REPO);
     else if (act === 'folder') openExternal(DIR);
     else if (act === 'backup') backup();
+    else if (act === 'bk-now') backupNow();
+    else if (act === 'bk-folder') openExternal(BK().folder());
+    else if (act === 'bk-restore') askRestore(() => BK().restore(a.dataset.name), +a.dataset.at);
+    else if (act === 'bk-cancel') { fc.config.cancelRestore(); show('backup'); }
     else if (act === 'setup-copy') copySetup();
     else if (act === 'setup-use') useSetup();
     else if (act === 'reset-field') { fc.settings.resetField(a.dataset.block, a.dataset.key); show('changed'); }
@@ -600,6 +607,8 @@ function onModalChange(e) {
     } else if (t.dataset.state) {
         state[t.dataset.state] = t.checked;
         saveState();
+    } else if (t.dataset.bk) {
+        if (BK()) BK().setOn(t.checked);
     } else if (t.classList.contains('fcordRestoreFile')) restore(t);
 }
 
@@ -624,9 +633,42 @@ function refreshProfiles() {
     document.querySelectorAll('#fcordModal .fcordProfile').forEach(el => el.classList.toggle('on', el.dataset.profile === prof));
 }
 
+/* automatic backups (4.2, backup.js) */
+const BK = () => fc.modules.get('backup');
+const whenText = (at) => new Date(at).toLocaleString(fc.t.locale(), { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+function autoBackupHtml() {
+    const b = BK();
+    const wait = fc.config.pendingRestore() ? `<div class="fcordBkWait">${fc.ui.icon('refresh')}<span>${ET('Your backup is restored the next time Fightcade starts.')}</span>` +
+        `${fc.ui.btn('Restart Fightcade', { size: 'sm', act: 'restart' })}${fc.ui.btn('Don’t restore', { kind: 'ghost', size: 'sm', act: 'bk-cancel' })}</div><div class="fcordNote" data-note="restart"></div>` : '';
+    if (!b) return wait;
+    const list = b.list();
+    const row = (x) => `<div class="fcordBk"><span class="tx"><b>${E(whenText(x.at))}</b><span>${x.undo ? ET('Before a restore') + ', ' : ''}${E(fc.fmt.num(Math.max(1, Math.round(x.size / 1024))))} KB</span></span>` +
+        `${fc.ui.btn('Restore', { kind: 'sec', size: 'sm', act: 'bk-restore', attrs: `data-name="${E(x.name)}" data-at="${x.at}"` })}</div>`;
+    return `${wait}<div class="fc-set">${toggle(ET('Back up automatically'), ET('Once a day, never during a match. The last 7 are kept on this PC.'), b.on, 'data-bk="on"')}</div>
+        ${list.length ? `<div class="fcordBks">${list.map(row).join('')}</div>` : `<p class="lead small">${ET('No backups yet. The first one is made a few minutes after Fightcade starts.')}</p>`}
+        <div class="fcordBtns">${fc.ui.btn('Back up now', { kind: 'sec', icon: 'download', act: 'bk-now' })}${list.length ? fc.ui.btn('Open folder', { kind: 'ghost', act: 'bk-folder' }) : ''}</div>
+        <div class="fcordNote" data-note="bk"></div>`;
+}
+function backupNow() {
+    BK().make().then(name => {
+        if (current === 'backup') show('backup');
+        note('bk', name ? T('Backed up.') : T('Couldn’t back up: {error}', { error: BK().error }));
+    });
+}
+// queue() saves the restore for the next start; at: when the backup is from (0 = a file you picked)
+function askRestore(queue, at) {
+    fc.ui.confirm(at ? T('Go back to {when}?', { when: whenText(at) }) : T('Restore this backup?'),
+        T('Your settings and history go back to how they were then. How they are now is saved first, so you can undo it. Fightcade has to restart.'), { ok: T('Restore and restart') }).then(ok => {
+        if (!ok) return;
+        try { queue(); } catch (e) { note('backup', T('That isn’t a Fightcord backup ({error}).', { error: e.message })); return; }
+        show('backup');
+        restartFightcade();
+    });
+}
+
 function backup() {
     try {
-        const data = fc.config.exportAll();
+        const data = fc.config.exportAll(true);
         const dir = path.join(require('os').homedir(), 'Documents', 'Fightcord');
         fs.mkdirSync(dir, { recursive: true });
         const file = path.join(dir, 'fightcord-settings-' + new Date().toISOString().slice(0, 10) + '.json');
@@ -642,9 +684,9 @@ function restore(input) {
     const rd = new FileReader();
     rd.onload = () => {
         try {
-            const n = fc.config.importAll(JSON.parse(String(rd.result)));
-            note('backup', T('Restored {n} settings files. Restart Fightcade so every module picks them up.', { n }));
-            fc.settings.refresh();
+            const data = JSON.parse(String(rd.result));
+            if (!data || !data.files) throw new Error('files');
+            askRestore(() => (BK() ? BK().restoreData(data) : fc.config.queueRestore(data, '')), 0);
         } catch (e) { note('backup', T('That isn’t a Fightcord backup ({error}).', { error: e.message })); }
         input.value = '';
     };
@@ -1058,6 +1100,16 @@ html.l3-tb #fcordModal { top: 32px; }
 #fcordModal .fc-field-text em.bad { font-style: normal; font-weight: 400; color: var(--fc-danger); font-size: 12px; }
 #fcordModal .fcordBtns { display: flex; flex-wrap: wrap; align-items: center; margin: 16px 0 8px; }
 #fcordModal .fcordBtns > .fc-btn { margin: 0 8px 8px 0; }
+#fcordModal .fcordBks { margin: 12px 0 0; border-radius: var(--fc-r2); background: var(--fc-tint-1); }
+#fcordModal .fcordBk { display: flex; align-items: center; padding: 8px 12px; }
+#fcordModal .fcordBk + .fcordBk { border-top: 1px solid var(--fc-divider); }
+#fcordModal .fcordBk .tx { flex: 1; min-width: 0; }
+#fcordModal .fcordBk .tx b { display: block; color: var(--fc-head); font: 600 var(--fc-fs-md)/1.4 var(--fc-font); }
+#fcordModal .fcordBk .tx span { color: var(--fc-muted); font: var(--fc-fs-sm)/1.3 var(--fc-font); }
+#fcordModal .fcordBkWait { display: flex; align-items: center; margin: 12px 0; padding: 10px 12px; border-radius: var(--fc-r2); background: var(--fc-tint-2); color: var(--fc-head); }
+#fcordModal .fcordBkWait > .fc-ic { flex: none; width: 18px; height: 18px; margin-right: 10px; color: var(--fc-accent); }
+#fcordModal .fcordBkWait > span { flex: 1; min-width: 0; font: var(--fc-fs-md)/1.4 var(--fc-font); }
+#fcordModal .fcordBkWait .fc-btn { margin-left: 8px; }
 #fcordModal .fcordNote { font-size: 13px; color: var(--fc-warning); min-height: 18px; margin-bottom: 8px; }
 #fcordModal .fcordNotes { white-space: normal; font-size: 14px; padding: 12px 16px; border-radius: var(--fc-r2); background: var(--fc-s2); }
 #fcordModal .fcordTiles { display: flex; flex-wrap: wrap; margin: 0 -6px; }
@@ -1113,8 +1165,8 @@ html.l4 #fcordModal .fcordChgN:hover { background: var(--fc-tint-3); }
 html.l4 #fcordModal h3 { position: relative; padding-left: 12px; font: 400 20px/1.2 var(--l4-display); letter-spacing: .03em; }
 html.l4 #fcordModal h3::before { content: ''; position: absolute; left: 0; top: 3px; height: 18px; width: 4px; background: var(--fc-accent); transform: skewX(-12deg); }
 html.l4 #fcordModal h3 small { font-family: var(--fc-font); letter-spacing: 0; }
-html.l4 #fcordModal .fcordGrp { margin: 16px 0 6px; font: 400 15px/1.2 var(--l4-display); letter-spacing: .05em; color: var(--fc-muted); }
-html.l4 #fcordModal .fcordSide .sec { font: 400 14px/1.2 var(--l4-display); letter-spacing: .05em; text-transform: none; }
+html.l4 #fcordModal .fcordGrp { margin: 16px 0 6px; font: 700 14px/1.2 var(--fc-font); letter-spacing: .01em; color: var(--fc-muted); }
+html.l4 #fcordModal .fcordSide .sec { font: 700 13px/1.2 var(--fc-font); letter-spacing: .01em; text-transform: none; }
 html.l4 #fcordModal .fc-set-title { font-family: var(--l4-display); font-weight: 400; font-size: 17px; letter-spacing: .03em; }
 html.l4 #fcordModal .fcordHit { border-radius: 3px; }
 html.l4 #fcordModal .fcordHit.sel { background: var(--fc-s4); box-shadow: inset 3px 0 0 var(--fc-accent); }

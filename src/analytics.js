@@ -159,10 +159,10 @@ function bars(entries, opts) {
     const list = entries.filter(([, r]) => r.n > 0);
     if (!list.length) return '<div class="fc-muted">' + E(T('No sets with this information yet.')) + '</div>';
     return fc.ui.chart.bars(list.map(([label, r]) => ({
-        label: T(label), value: Math.round(r.rate * 100), text: Math.round(r.rate * 100) + '%',
+        label: T(label), value: Math.round(r.rate * 100), text: Math.round(r.rate * 100) + '%', sub: T.plural(r.n, '{n} set', '{n} sets', { n: fc.fmt.num(r.n) }),
         color: o.color ? o.color(label, r) : (r.n < MIN_N ? 'var(--fc-faint)' : rateColor(r.rate)),
         title: T(label) + ': ' + r.w + '–' + r.l + ' (' + T.plural(r.n, '{n} set', '{n} sets') + ')' + (r.n < MIN_N ? ' — ' + T('too few to trust yet') : '')
-    })), { w: o.w || 440, h: 160, max: 100 });
+    })), { w: o.w || 440, h: 176, max: 100, mid: 50 });
 }
 
 function heatHtml(a) {
@@ -225,7 +225,7 @@ function tabHtml(ctx) {
             ${card(E(T('By opponent rank')), bars(RANKS.concat('?').map(r => [r, a.byOppRank[r]]), { color: (l, r) => r.n < MIN_N ? 'var(--fc-faint)' : (l === '?' ? '#80848e' : fc.data.rankColor(l)) }))}
             ${card(E(T('By rank gap')) + ' <small>— ' + E(T('them minus you')) + '</small>', bars([-3, -2, -1, 0, 1, 2, 3].map(g => [(g > 0 ? '+' : '') + g, a.byGap[g]])))}
             ${card(E(T('By ping')), bars(PING.map(p => [p[0], a.byPing[p[0]]])))}
-            ${card(E(T('By set length')), bars(Object.keys(a.byFt).sort().map(k => [k, a.byFt[k]])))}
+            ${card(E(T('By set length')), bars(Object.keys(a.byFt).sort((x, y) => parseInt(x.replace(/\D/g, ''), 10) - parseInt(y.replace(/\D/g, ''), 10)).map(k => [k, a.byFt[k]])))}
             ${card(E(T('Where in the session')), bars([[N_('1st set'), a.byPos.first], [N_('2nd–5th'), a.byPos.early], [N_('6th+'), a.byPos.late]]))}
             ${card(E(T('By game')), bars(Object.keys(a.byGame).sort((x, y) => a.byGame[y].n - a.byGame[x].n).slice(0, 6).map(k => [k.length > 14 ? k.slice(0, 13) + '…' : k, a.byGame[k]])))}
             ${charCards(a, card)}

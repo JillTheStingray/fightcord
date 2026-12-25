@@ -167,7 +167,19 @@ const clip = (x, n) => (typeof x === 'string' ? x.replace(/[\u0000-\u0008\u000b-
 const cleanImg = (x, max) => (typeof x === 'string' && x.length <= max && /^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(x) ? x : '');
 const cleanEmoji = (x) => (typeof x === 'string' && x.trim() && x.length <= 8 && !/[<>&"'\s]/.test(x) ? x.trim() : '');
 const cleanCol = (x) => (typeof x === 'string' && /^#[0-9a-f]{6}$/i.test(x) ? x.toLowerCase() : '');
-const MOD_TYPES = ['mute', 'nick', 'pin', 'evt', 'evt-x'];
+const TN_TYPES = ['tn', 'tn-add', 'tn-go', 'tn-res', 'tn-x'];           // 4.2: tournaments (lobby-tournament.js reads them)
+const MOD_TYPES = ['mute', 'nick', 'pin', 'evt', 'evt-x'].concat(TN_TYPES);
+// 4.2: a poll goes along with a normal message (its text has the question and answers, for older versions):
+// { q, a: [2-6 different answers] }, or null when it isn't one
+const POLL_Q = 200, POLL_A = 80, POLL_MAX = 6;
+function cleanPoll(p) {
+    if (!p || typeof p !== 'object' || !Array.isArray(p.a)) return null;
+    const one = (x, n) => clip(x, n * 2).replace(/\s+/g, ' ').trim().slice(0, n);
+    const q = one(p.q, POLL_Q), a = [];
+    p.a.forEach(x => { const t = one(x, POLL_A); if (t && a.length < POLL_MAX && !a.some(y => lc(y) === lc(t))) a.push(t); });
+    return q && a.length >= 2 ? { q, a } : null;
+}
+const pollText = (p) => ['📊 ' + p.q].concat(p.a.map((x, i) => (i + 1) + '. ' + x)).join('\n');
 // the owner's settings out of an info body
 function settingsOf(b, at) {
     return {
@@ -181,7 +193,7 @@ function Room(o) {
         owner: (o && o.owner) || '', pre: (o && o.pre) || '',
         info: null, members: new Map(), out: new Map(), msgs: [], ids: new Set(), ends: {}, rekeys: [], closed: false,
         settings: null, chain: null, ownerRaw: null, art: null,
-        modEvs: [], reacts: new Map(), rsvps: new Map(), sets: new Map(), pending: [],
+        modEvs: [], reacts: new Map(), votes: new Map(), rsvps: new Map(), sets: new Map(), tnIns: new Map(), pending: [],
         flat: !!(o && o.flat), edits: new Map(), dels: new Map(), gset: {}
     };
     r.isOwner = (pk) => !!pk && (r.owner ? pk === r.owner : !!r.pre && pk.startsWith(r.pre));
@@ -282,7 +294,8 @@ function Room(o) {
             if (!ev.ok) return '';
             r.modEvs.push({ id: ev.id, pk: ev.pk, at: ev.at, ep, b });
             if (b.t === 'pin' && b.on && isId(b.m)) push({ id: ev.id, sys: 'pin', pk: ev.pk, m: b.m, at: ev.at, ep });
-            return b.t === 'evt' || b.t === 'evt-x' ? 'event' : 'mod';
+            if ((b.t === 'tn' || b.t === 'tn-go') && isId(b.k)) push({ id: ev.id, sys: 'tn', pk: ev.pk, k: b.k, go: b.t === 'tn-go', at: ev.at, ep });
+            return b.t === 'evt' || b.t === 'evt-x' ? 'event' : TN_TYPES.indexOf(b.t) >= 0 ? 'tn' : 'mod';
         }
         if (b.t === 'join') {
             const m = member(ev.pk, b.n, b.g, ev.at, ep);
@@ -304,6 +317,8 @@ function Room(o) {
             if (isId(b.re)) item.re = b.re;
             // 3.8: forwarded from another chat (who wrote it, when)
             if (b.fw && typeof b.fw === 'object') item.fw = { n: clip(b.fw.n, 40) || '?', at: +b.fw.at || 0 };
+            const poll = cleanPoll(b.poll);
+            if (poll) item.poll = poll;
             push(item);
             return 'msg';
         }
@@ -356,6 +371,17 @@ function Room(o) {
             per.set(k, { pk: ev.pk, e, sp, on: !!b.on, at: ev.at });
             return 'react';
         }
+        // 4.2: one vote each, the latest counts (-1 takes it back). It can come before its poll does
+        if (b.t === 'vote') {
+            const v = Math.floor(+b.v);
+            if (!isId(b.m) || !(v >= -1 && v < POLL_MAX)) return '';
+            let per = r.votes.get(b.m);
+            if (!per) { per = new Map(); r.votes.set(b.m, per); }
+            const was = per.get(ev.pk);
+            if (was && was.at > ev.at) return '';
+            per.set(ev.pk, { v, at: ev.at });
+            return 'react';
+        }
         if (b.t === 'rsvp') {
             if (!isId(b.e)) return '';
             let per = r.rsvps.get(b.e);
@@ -364,6 +390,16 @@ function Room(o) {
             if (was && was.at > ev.at) return '';
             per.set(ev.pk, { go: !!b.go, at: ev.at });
             return 'event';
+        }
+        // 4.2: joining / leaving a tournament's sign-up
+        if (b.t === 'tn-in') {
+            if (!isId(b.k)) return '';
+            let per = r.tnIns.get(b.k);
+            if (!per) { per = new Map(); r.tnIns.set(b.k, per); }
+            const was = per.get(ev.pk);
+            if (was && was.at > ev.at) return '';
+            per.set(ev.pk, { on: !!b.on, at: ev.at });
+            return 'tn';
         }
         if (b.t === 'set') {
             const w = Math.floor(+b.w), l = Math.floor(+b.l);
@@ -380,6 +416,7 @@ function Room(o) {
     r.active = () => [...r.members.values()].filter(m => !r.out.has(m.pk) && !(m.left && m.left > m.seen));
     // what moderators did, counting only while they are one (latest per target wins)
     const modded = (type) => r.modEvs.filter(x => x.b.t === type && r.canMod(x.pk));
+    r.modded = modded;
     // a moderator can't mute or rename the owner or another moderator (the owner can)
     const over = (x) => r.isOwner(x.pk) || !r.canMod(x.b.pk);
     r.mutes = () => modded('mute').filter(x => isKey(x.b.pk) && !r.isOwner(x.b.pk) && over(x));
@@ -405,7 +442,7 @@ function Room(o) {
     r.name = (pk) => { const m = r.members.get(pk); return r.nick(pk) || (m ? m.n : ''); };
     // 3.8: deleted by its author (or by a moderator, over a member's); its latest edit by its author
     const gone = (m) => { const d = r.dels.get(m.id); return !!d && d.some(x => x.pk === m.pk || (!r.flat && r.canMod(x.pk) && !r.isOwner(m.pk) && (r.isOwner(x.pk) || !r.canMod(m.pk)))); };
-    const edited = (m) => { const per = r.edits.get(m.id), e = per && per.get(m.pk); return e && e.at >= m.at ? Object.assign({}, m, { x: e.x, ed: e.at }) : m; };
+    const edited = (m) => { if (m.poll) return m; const per = r.edits.get(m.id), e = per && per.get(m.pk); return e && e.at >= m.at ? Object.assign({}, m, { x: e.x, ed: e.at }) : m; };
     r.gone = (mid) => { const m = r.msgs.find(y => y.id === mid); return !!m && !m.sys && gone(m); };
     r.pinned = () => {
         const last = new Map();
@@ -427,6 +464,12 @@ function Room(o) {
         // super reactions first, like Discord
         const all = [...by.values()];
         return all.filter(x => x.sp).concat(all.filter(x => !x.sp)).slice(0, 30);
+    };
+    // a poll's result: who picked each answer (someone removed from the lobby doesn't count)
+    r.poll = (m) => {
+        const opts = m.poll.a.map(t => ({ t, pks: [] }));
+        [...(r.votes.get(m.id) || new Map())].sort((x, y) => x[1].at - y[1].at).forEach(([pk, x]) => { if (opts[x.v] && !r.out.has(pk)) opts[x.v].pks.push(pk); });
+        return { q: m.poll.q, opts, total: opts.reduce((n, o) => n + o.pks.length, 0) };
     };
     r.events = (t) => {
         const tnow = t || Date.now();
@@ -493,7 +536,7 @@ function Room(o) {
         const w = muteWindows();
         const byId = r.dels.size ? new Map(r.msgs.map(m => [m.id, m])) : null;
         return r.msgs.filter(m => (r.ends[m.ep] == null || m.at <= r.ends[m.ep] + 60000) &&
-            !(m.sys === 'pin' && (!r.canPin(m.pk) || (byId && byId.get(m.m) && gone(byId.get(m.m))))) && !(!m.sys && (r.mutedAt(m.pk, m.at, w) || gone(m))))
+            !(m.sys === 'tn' && !r.canMod(m.pk)) && !(m.sys === 'pin' && (!r.canPin(m.pk) || (byId && byId.get(m.m) && gone(byId.get(m.m))))) && !(!m.sys && (r.mutedAt(m.pk, m.at, w) || gone(m))))
             .map(m => (m.sys ? m : edited(m)));
     };
     // a name claimed by two keys: the first one keeps it, the rest get flagged
@@ -512,6 +555,31 @@ function mentions(text, me) {
     return re.test(String(text || ''));
 }
 
+// what stays of a lobby's records on this PC (the relays may drop old ones). What the lobby is made of never
+// goes: its keys, its members, who was added. Everything else keeps its newest, counted per kind, so a busy
+// leaderboard can't push out pins, and chatter can't push out either. (Until 4.2 these shared 200 places.)
+const CACHE_CAPS = { info: 30, art: 3, gset: 30, set: 600, mod: 300, tn: 300, vote: 300, rest: 300 };
+const CACHE_MOD = ['mute', 'nick', 'pin', 'evt', 'evt-x', 'ed', 'del'];
+function trimCache(list) {
+    const left = Object.assign({}, CACHE_CAPS), joined = new Map(), keep = new Set();
+    // a member's first and latest join are enough (who had a name first, what they're called now)
+    list.forEach((x, i) => {
+        if (x.b.t !== 'join') return;
+        const j = joined.get(x.pk);
+        if (!j) joined.set(x.pk, { a: i, b: i });
+        else { if (x.at < list[j.a].at) j.a = i; if (x.at >= list[j.b].at) j.b = i; }
+    });
+    joined.forEach(j => { keep.add(j.a); keep.add(j.b); });
+    list.map((x, i) => i).sort((p, q) => list[q].at - list[p].at || q - p).forEach(i => {
+        const t = list[i].b.t;
+        if (t === 'join') return;
+        if (t === 'rekey' || t === 'add') { keep.add(i); return; }
+        const k = CACHE_MOD.indexOf(t) >= 0 ? 'mod' : /^tn(-|$)/.test(t) ? 'tn' : left[t] != null && t !== 'mod' && t !== 'rest' ? t : 'rest';
+        if (left[k] > 0) { left[k]--; keep.add(i); }
+    });
+    return list.filter((x, i) => keep.has(i));
+}
+
 // messages -> groups like Discord: one author, nothing else in between, within 7 minutes (a reply starts its own)
 function groups(msgs) {
     const out = [];
@@ -525,6 +593,8 @@ function groups(msgs) {
 const sameDay = (a, b) => new Date(a).toDateString() === new Date(b).toDateString();
 
 module.exports = {
+    cleanPoll, pollText,
+    trimCache,
     id: 'lobbies', name: 'Private lobbies',
     start: (f) => start(f),
     // pure parts, for the tests
@@ -646,7 +716,7 @@ function onEvent(L, ev) {
 }
 
 // what needs a role (the owner's or a moderator's) has its signature checked; the rest is sealed with the key
-const AUTH = ['info', 'rekey', 'art', 'mute', 'nick', 'pin', 'evt', 'evt-x', 'ed', 'del', 'add', 'gset'];
+const AUTH = ['info', 'rekey', 'art', 'mute', 'nick', 'pin', 'evt', 'evt-x', 'ed', 'del', 'add', 'gset'].concat(TN_TYPES);
 const sentAt = (ev, b) => (typeof b.ms === 'number' && Math.abs(b.ms - ev.created_at * 1000) < 120000 ? b.ms : ev.created_at * 1000);
 // a relay event + its opened body -> what Room.apply takes. keyOf(topic) -> that epoch's key (or null)
 function recOf(ev, b, ep, keyOf) {
@@ -692,6 +762,7 @@ function applyEv(L, rec, fromNet) {
     if (what === 'msg' && fromNet) notify(L, rec);
     // a closed DM comes back to the list with a new message
     if (what === 'msg' && (L.lb.dm || L.lb.group) && L.lb.hidden) { L.lb.hidden = false; store.save(); }
+    if (what === 'tn' || what === 'board') tnSoon(L);
     changed(L.lb.id);
 }
 
@@ -704,16 +775,12 @@ function remember(L, rec) {
     // only the newest pictures are worth keeping (they're the big ones)
     if (rec.b.t === 'art') { for (let i = list.length - 1; i >= 0; i--) if (list[i].b.t === 'art' && list[i].at <= rec.at) list.splice(i, 1); }
     if (rec.b.t === 'gset' && rec.b.ic != null) { for (let i = list.length - 1; i >= 0; i--) if (list[i].b.t === 'gset' && list[i].b.ic != null && list[i].at <= rec.at) list.splice(i, 1); }
+    // a changed vote: only the last one
+    if (rec.b.t === 'vote') { for (let i = list.length - 1; i >= 0; i--) if (list[i].b.t === 'vote' && list[i].pk === rec.pk && list[i].b.m === rec.b.m && list[i].at <= rec.at) list.splice(i, 1); }
     // a deleted message leaves this PC too
     if (rec.b.t === 'del' && L.room.gone(rec.b.m)) { for (let i = list.length - 1; i >= 0; i--) if (list[i].id === rec.b.m) list.splice(i, 1); }
     list.push(x);
-    if (list.length > 400) {
-        // the lobby's info, keys, pictures, members, what moderators did and set results stay: the rest is history
-        const KEEP_T = ['info', 'rekey', 'join', 'art', 'mute', 'nick', 'pin', 'evt', 'evt-x', 'set', 'ed', 'del', 'add', 'gset'];
-        const keep = list.filter(y => KEEP_T.indexOf(y.b.t) >= 0);
-        const rest = list.filter(y => KEEP_T.indexOf(y.b.t) < 0).slice(-300);
-        cache.data[L.lb.id] = keep.slice(-200).concat(rest);
-    }
+    if (list.length > 400) cache.data[L.lb.id] = trimCache(list);
     cache.save();
 }
 
@@ -1058,6 +1125,7 @@ function memberPost(id, body) {
     return !!post(L, body);
 }
 const react = (id, m, e, on, sp) => memberPost(id, sp ? { t: 'react', m, e, on: !!on, sp: 1 } : { t: 'react', m, e, on: !!on });
+const vote = (id, m, v) => memberPost(id, { t: 'vote', m, v });
 const rsvp = (id, e, go) => memberPost(id, { t: 'rsvp', e, go: !!go });
 // a set against someone from a lobby, in that lobby's game: both players report it (for the leaderboard)
 function reportSet(set) {
@@ -1106,19 +1174,25 @@ function closeLobby(id) {
     return true;
 }
 
-function send(id, text, re, fw) {
+function send(id, text, re, fw, poll) {
     const L = rooms.get(id);
     const x = String(text || '').trim().slice(0, MAX_TEXT);
     if (!L || !x || L.lb.removed || L.lb.closed) return false;
     if (L.lastSend && now() - L.lastSend < 500) return false;
     L.lastSend = now();
     L.typAt = 0;
-    const body = Object.assign({ t: 'msg', x, n: me() || 'You', g: myGravatar() }, re ? { re } : {}, fw ? { fw: { n: String(fw.n || '').slice(0, 40), at: +fw.at || 0 } } : {});
+    const body = Object.assign({ t: 'msg', x, n: me() || 'You', g: myGravatar() }, re ? { re } : {}, fw ? { fw: { n: String(fw.n || '').slice(0, 40), at: +fw.at || 0 } } : {}, poll ? { poll } : {});
     if (demo) { applyEv(L, { id: 'd' + now() + (demoN++), pk: L.pk, at: now(), ep: 0, b: body }, false); return true; }
     const ok = !!post(L, body);
     // a DM to someone who isn't your friend yet: the DMs module lets them know (a message request)
     if (ok && L.lb.dm) fc.emit('dm:sent', { pk: L.lb.dm.pk });
     return ok;
+}
+
+// 4.2: a poll in a lobby or a group DM
+function sendPoll(id, q, answers) {
+    const p = cleanPoll({ q, a: answers });
+    return !!p && send(id, pollText(p), '', null, p);
 }
 
 // 3.8: your own message, changed or gone (a moderator can delete members' messages in a lobby). The
@@ -1127,7 +1201,7 @@ function editMsg(id, mid, text) {
     const L = rooms.get(id);
     const x = String(text || '').trim().slice(0, MAX_TEXT);
     const m = L && L.room.msgs.find(y => y.id === mid);
-    if (!L || !m || m.pk !== L.pk || !x || L.lb.removed || L.lb.closed) return false;
+    if (!L || !m || m.poll || m.pk !== L.pk || !x || L.lb.removed || L.lb.closed) return false;
     if (demo) { demoApply(L, { t: 'ed', m: mid, x }); return true; }
     return !!post(L, { t: 'ed', m: mid, x });
 }
@@ -1547,7 +1621,7 @@ function waitFor(test, ms) {
     });
 }
 
-async function challenge(id, pk, chosen) {
+async function challenge(id, pk, chosen, ft) {
     const L = rooms.get(id);
     const m = L && whoIs(L, pk);
     if (!m) return;
@@ -1567,9 +1641,24 @@ async function challenge(id, pk, chosen) {
     if (view.page) view.page.close();
     fc.app.select(ch);
     setTimeout(() => {
-        const st = ms.challenge(m.n, undefined, ch);
+        const st = ms.challenge(m.n, ft || undefined, ch);
         if (!st.ok) fc.ui.toast(st.why || T('Couldn’t challenge'), { kind: 'warning', icon: 'sword' });
     }, 300);
+}
+
+// 4.2: tournaments (lobby-tournament.js), and what it needs from here
+const TN = () => mod('lobby-tournament');
+const TNH = {
+    nameOf: (L, pk, n) => nameOf(L, pk, n), avatarOf: (n, g, s) => avatarOf(n, g, s), statusOf: (L, pk) => statusOf(L, pk), canMod: (L) => canMod(L),
+    modPost: (id, b) => modPost(id, b), memberPost: (id, b) => memberPost(id, b), challenge: (id, pk, ch, ft) => challenge(id, pk, ch, ft),
+    keysInside: (el) => keysInside(el), redraw: () => renderPage(), save: () => store.save(), loaded: (L) => demo || !!L.loaded,
+    show: (tab) => { view.tab = tab; renderPage(); },
+    open: (id) => { openLobby(id); view.tab = 'cup'; renderPage(); }
+};
+// once things are quiet: the history comes in one message at a time
+function tnSoon(L) {
+    clearTimeout(L.tnT);
+    L.tnT = setTimeout(() => { const t = TN(); if (t && !L.lb.removed && !L.lb.closed) { try { t.tick(L, TNH); } catch (e) { fc.log.warn('tournament', e.message); } } }, 1500);
 }
 
 // a member wants a set: get into the lobby's game so their challenge reaches us (a friend in a DM picks
@@ -1602,12 +1691,12 @@ async function voiceJoin(id, o) {
     const R = rtc();
     if (!R || typeof RTCPeerConnection === 'undefined') { fc.ui.toast(T('Voice isn’t available here'), { kind: 'warning', icon: 'mic' }); return; }
     if (voiceCount(L) >= voiceMax(L)) { fc.ui.toast(T('The voice room is full ({n} people)', { n: voiceMax(L) }), { kind: 'warning', icon: 'mic' }); return; }
-    const x = { id, sid: crypto.randomBytes(6).toString('hex'), peers: new Map(), muted: false, gateSt: {}, cam: null, scr: null, paused: false, els: new Map(), focus: '' };
+    const x = { id, sid: crypto.randomBytes(6).toString('hex'), peers: new Map(), tries: new Map(), muted: false, gateSt: {}, cam: null, scr: null, paused: false, els: new Map(), focus: '' };
     vr = x;
-    try { x.mic = await R.getMic(); }
+    let ok = false;
+    try { ok = await R.useMic(x, () => vr === x, () => [...x.peers.values()].map(p => p.pc)); }
     catch (e) { if (vr === x) vr = null; fc.ui.toast(T('Microphone unavailable ({error})', { error: e.name || e.message }), { kind: 'danger', icon: 'mic' }); changed(id); return; }
-    if (vr !== x) { x.mic.getTracks().forEach(t => t.stop()); return; }
-    x.micLevel = R.meter(x.mic);
+    if (!ok) return;                                          // left while the mic was opening
     x.timer = setInterval(voiceTick, 50);
     R.hotkey(true, 'lobby', voiceMute);
     post(L, { t: 'vj', vs: x.sid, vx: 1 }, true);
@@ -1656,11 +1745,49 @@ function voiceLink(pk, theirSid) {
     if (cur && cur.sid === theirSid) return;
     if (cur) dropPeer(vr, pk);
     if (vr.peers.size >= voiceMax(L) - 1) return;
-    const peer = { sid: theirSid, pc: null, state: 'new' };
+    const peer = { sid: theirSid, pc: null, state: 'new', born: now() };
     vr.peers.set(pk, peer);
-    if (L.pk < pk) voiceOffer(L, pk, peer);
+    if (L.pk < pk) { voiceOffer(L, pk, peer); voiceRetry(pk, peer, LINK_MS); }
     else post(L, { t: 'vj', vs: vr.sid, to: pk, vx: 1 }, true);  // they call: make sure they know our session
     changed(vr.id);
+}
+
+// A line that isn't up after a while (a message got lost), or broke: start over. The waits get longer, so two
+// networks that can't reach each other don't keep trying all evening
+const LINK_MS = 15000, AGAIN = [2000, 8000, 30000, 60000];
+function voiceRetry(pk, peer, wait) {
+    const x = vr;
+    clearTimeout(peer.t);
+    peer.t = setTimeout(() => {
+        if (vr !== x || x.peers.get(pk) !== peer || (peer.pc && peer.pc.connectionState === 'connected')) return;
+        const n = x.tries.get(pk) || 0;
+        x.tries.set(pk, n + 1);
+        dropPeer(x, pk);
+        changed(x.id);
+        setTimeout(() => {
+            const L = rooms.get(x.id), p = L && liveOf(L, pk);
+            if (vr === x && p && p.v && p.vs === peer.sid && !x.peers.has(pk)) voiceLink(pk, peer.sid);
+        }, AGAIN[Math.min(n, AGAIN.length - 1)]);
+    }, wait);
+}
+// how loud each person is for you: the volume from Settings times what you picked for them
+const volOf = (pk) => Math.max(0, Math.min(1, (rtc().settings().volume == null ? 0.9 : +rtc().settings().volume) * (cfg.vol && cfg.vol[pk] != null ? cfg.vol[pk] : 1)));
+function setVol(pk, v) {
+    if (!cfg.vol || typeof cfg.vol !== 'object') cfg.vol = {};
+    if (v === 1) delete cfg.vol[pk]; else cfg.vol[pk] = v;
+    store.save();
+    voiceDevices('volume');
+}
+// another mic, headset or volume picked in Settings, or something plugged in: at once, also in a call
+function voiceDevices(what) {
+    if (!vr) return;
+    const x = vr, R = rtc();
+    if ((what === 'mic' && x.mic) || (what === 'plugged' && x.noMic)) R.useMic(x, () => vr === x, () => [...x.peers.values()].map(p => p.pc)).then(() => changed(x.id)).catch(e => fc.log.warn('lobby mic', e.message));
+    x.peers.forEach((p, pk) => {
+        if (!p.el) return;
+        if (what === 'output' && p.el.setSinkId) p.el.setSinkId(R.settings().output || '').catch(() => {});
+        if (what === 'volume') p.el.volume = volOf(pk);
+    });
 }
 
 // offer: the caller's side. 3.8: two video lines (camera, screen) go in from the start, empty until
@@ -1686,21 +1813,18 @@ function makePeerPc(pk, peer, offer) {
         }
         const el = peer.el || (peer.el = new Audio());
         el.srcObject = e.streams[0];
-        el.volume = Math.max(0, Math.min(1, +set.volume || 0.9));
+        el.volume = volOf(pk);
         if (set.output && el.setSinkId) el.setSinkId(set.output).catch(() => {});
         el.play().catch(() => {});
+        if (peer.level && peer.level.stop) peer.level.stop();
         peer.level = R.meter(e.streams[0]);
     };
     pc.onconnectionstatechange = () => {
         if (!vr || vr.peers.get(pk) !== peer) return;
         peer.state = pc.connectionState;
-        if (peer.state === 'connected') sendVideo(peer);
-        if (peer.state === 'failed') {
-            const id = vr.id, sid = peer.sid;
-            dropPeer(vr, pk);
-            // once more after a moment (both sides retry; the caller's offer wins)
-            setTimeout(() => { const L = rooms.get(id); const p = L && liveOf(L, pk); if (vr && vr.id === id && p && p.v && p.vs === sid && !vr.peers.has(pk)) voiceLink(pk, sid); }, 4000);
-        }
+        if (peer.state === 'connected') { clearTimeout(peer.t); vr.tries.delete(pk); sendVideo(peer); }
+        else if (peer.state === 'failed') voiceRetry(pk, peer, 0);           // (both sides; the caller's offer wins)
+        else if (peer.state === 'disconnected') voiceRetry(pk, peer, 8000);
         changed(vr.id);
     };
     return pc;
@@ -1718,13 +1842,23 @@ async function voiceOffer(L, pk, peer) {
 
 async function onVoiceMsg(L, pk, b) {
     if (b.to && b.to !== L.pk) return;
-    if (b.t === 'vj' && b.vs) { voiceLink(pk, b.vs); return; }
-    if (b.t === 'vl') { closePeer(pk, true); return; }
+    if (b.t === 'vj' && b.vs) {
+        // they ask us to call, and we thought the line was up: they lost it, so call again
+        const cur = vr.peers.get(pk);
+        if (b.to && cur && cur.sid === b.vs && L.pk < pk && now() - cur.born > 5000) dropPeer(vr, pk);
+        voiceLink(pk, b.vs);
+        return;
+    }
+    if (b.t === 'vl') {
+        const cur = vr.peers.get(pk);                         // (they left and came back, and the goodbye arrived late)
+        if (!cur || !b.vs || cur.sid === b.vs) closePeer(pk, true);
+        return;
+    }
     if (b.t === 'vo' && b.ts === vr.sid && b.sdp) {
         let peer = vr.peers.get(pk);
         if (peer && peer.pc) dropPeer(vr, pk);
-        if (vr.peers.size >= MAX_VOICE - 1 && !peer) return;
-        peer = { sid: b.vs, pc: null, state: 'new' };
+        if (vr.peers.size >= voiceMax(L) - 1 && !peer) return;
+        peer = { sid: b.vs, pc: null, state: 'new', born: now() };
         vr.peers.set(pk, peer);
         try {
             const pc = makePeerPc(pk, peer);
@@ -1736,6 +1870,8 @@ async function onVoiceMsg(L, pk, b) {
             const local = await rtc().gathered(pc);
             if (vr && vr.peers.get(pk) === peer) post(L, { t: 'va', to: pk, vs: vr.sid, ts: b.vs, sdp: local.sdp }, true);
         } catch (e) { fc.log.warn('lobby voice answer', e.message); }
+        if (!vr) return;                                      // left while it was connecting
+        if (vr.peers.get(pk) === peer && peer.state !== 'connected') voiceRetry(pk, peer, LINK_MS);
         changed(vr.id);
         return;
     }
@@ -1788,6 +1924,8 @@ async function setCam(on) {
         catch (e) { fc.ui.toast(T('Camera unavailable ({error})', { error: e.name || e.message }), { kind: 'danger', icon: 'video' }); return; }
         if (vr !== x) { s.getTracks().forEach(t => t.stop()); return; }
         x.cam = s;
+        const tr = s.getVideoTracks()[0];
+        if (tr) tr.onended = () => { if (vr === x && x.cam === s) setCam(false); };      // unplugged
     } else if (!on && x.cam) { x.cam.getTracks().forEach(t => t.stop()); x.cam = null; if (x.focus === 'cam:me') x.focus = ''; }
     videoChanged();
 }
@@ -1926,6 +2064,7 @@ function dropPeer(x, pk) {
     const p = x.peers.get(pk);
     if (!p) return;
     x.peers.delete(pk);
+    clearTimeout(p.t);
     try { if (p.pc) p.pc.close(); } catch (e) { /* closed */ }
     if (p.level && p.level.stop) p.level.stop();
     if (p.el) { p.el.pause(); p.el.srcObject = null; }
@@ -1939,7 +2078,7 @@ function voiceTick() {
     const R = rtc(), set = R.settings();
     const t = now();
     const lvl = vr.micLevel ? vr.micLevel() : 0;
-    const open = !vr.muted && R.gate(vr.gateSt, lvl, t, +set.gate || 0.08, 350);
+    const open = !vr.muted && !vr.noMic && R.gate(vr.gateSt, lvl, t, +set.gate || 0.08, 350);
     vr.mic.getAudioTracks().forEach(tr => { if (tr.enabled !== open) tr.enabled = open; });
     let any = false;
     const talking = [];
@@ -2073,6 +2212,7 @@ function railHtml() {
 }
 function renderRail() {
     if (typeof document === 'undefined' || !cfg) return;
+    document.documentElement.classList.toggle('fclb-open', !!view.page);
     const list = document.querySelector('.mainToolbar .channelsList');
     let el = document.getElementById('fclbRail');
     if (!cfg.enabled || !list) { if (el) el.remove(); return; }
@@ -2308,6 +2448,11 @@ function nickModal(id, pk) {
     setTimeout(() => { const i = m.body.querySelector('input'); if (i) { i.focus(); i.select(); } }, 30);
 }
 
+// one person's volume in calls, for you only
+function volMenu(rect, pk) {
+    const cur = cfg.vol && cfg.vol[pk] != null ? cfg.vol[pk] : 1;
+    fc.ui.menu(rect, [1, .75, .5, .25, 0].map(v => ({ label: v ? T('Volume {n}%', { n: v * 100 }) : T('Silent, only for you'), icon: v === cur ? 'check' : v ? 'speaker' : 'ban', fn: () => setVol(pk, v) })), { side: 'right' });
+}
 function muteMenu(rect, L, pk, name) {
     const id = L.lb.id;
     const go = (mins, label) => { if (mute(id, pk, mins)) fc.ui.toast(T('{name} is muted {how}', { name, how: label }), { icon: 'ban' }); };
@@ -2394,8 +2539,7 @@ function openLobby(id) {
     if (L) loadOld(L);
     if (!view.page) {
         const page = fc.ui.page(mode === 'dm' ? 'dms' : 'lobby', {
-            title: home ? T('Friends') : lb.name, icon: mode === 'dm' ? 'chat' : 'lock', cls: 'fclbPage' + (mode === 'dm' ? ' fclbDmPage' : ''),
-            tools: mode === 'dm' ? '' : fc.ui.btn('Invite', { kind: 'brand', size: 'sm', icon: 'plus', act: 'lb-invite' }),
+            title: home ? T('Friends') : lb.name, icon: mode === 'dm' ? 'chat' : 'lock', bare: true, cls: 'fclbPage' + (mode === 'dm' ? ' fclbDmPage' : ''),
             onEsc: () => {
                 if (view.ed) { stopEdit(); return false; }
                 if (view.q) { clearSearch(); return false; }
@@ -2516,25 +2660,25 @@ function sideHtml(L) {
     L.live.forEach((p, pk) => { if (p.v && liveOf(L, pk) && pk !== L.pk) voices.push({ pk, n: nameOf(L, pk, p.n), g: (L.room.members.get(pk) || {}).g || p.g, peer: inVoice ? vr.peers.get(pk) : null, cam: p.cam, scr: p.scr }); });
     const bn = bannerOf(lb.rom, look);
     const next = L.room.events()[0];
-    const pins = L.room.pinned().length, evs = L.room.events().length;
+    const pins = L.room.pinned().length, evs = L.room.events().length, cup = TN() ? TN().side(L, TNH) : { show: false };
     const row = (tab, icon, label, n) => `<div class="fclbCh${view.tab === tab ? ' on' : ''}" data-act="lb-tab" data-tab="${tab}">${fc.ui.icon(icon)}<span>${E(label)}</span>${n ? `<small>${n}</small>` : ''}</div>`;
     return `<div class="fclbHd" data-act="lb-menu"><span class="nm">${E(lb.name)}</span>${L.pk ? marks(L, L.pk) : ''}${fc.ui.icon('chevronDown')}</div>` +
         `<div class="fclbGame${look.bn ? ' own' : ''}" style="--lc:${colOf(lb.id, look)}${bn ? `;--art:url('${E(bn)}')` : ''}"><span class="ico" style="--c:${colOf(lb.id, look)}">${iconInner(lb.name, look)}</span>` +
-        `<span class="gn">${fc.ui.icon('pad')}${E(gameName(lb))}</span></div>` +
+        `<span class="gn">${fc.ui.icon('pad')}<span>${E(gameName(lb))}</span></span></div>` +
         (look.desc ? `<div class="fclbDesc">${richText(look.desc, '')}</div>` : '') +
         (next ? `<div class="fclbNext" data-act="lb-tab" data-tab="events">${fc.ui.icon('calendar')}<span class="tx"><b>${E(next.title)}</b>` +
             `<small>${E([whenEv(next.when), next.ft ? 'FT' + next.ft : '', fc.t.plural(next.going.length, '{n} going', '{n} going')].filter(Boolean).join(' · '))}</small></span></div>` : '') +
         row('lhome', 'home', T('Home')) +
         `<div class="fclbCat">${E(T('Text'))}</div>` + row('chat', 'hash', T('chat')) +
         `<div class="fclbCh" data-act="lb-pins">${fc.ui.icon('pin')}<span>${E(T('Pinned messages'))}</span>${pins ? `<small>${pins}</small>` : ''}</div>` +
-        row('events', 'calendar', T('Events'), evs) + row('board', 'trophy', T('Leaderboard')) +
+        row('events', 'calendar', T('Events'), evs) + row('board', 'trophy', T('Leaderboard')) + (cup.show ? row('cup', 'bracket', T('Tournament'), cup.n) : '') +
         `<div class="fclbCat">${E(T('Voice'))}</div>` +
         `<div class="fclbCh vc${inVoice ? ' joined' : ''}" data-act="lb-voice" title="${E(inVoice ? T('You’re in the voice room') : T('Join the voice room'))}">${fc.ui.icon('speaker')}<span>${E(T('Voice room'))}</span>${voices.length ? `<small>${voices.length}/${MAX_VOICE}</small>` : ''}</div>` +
-        voices.map(v => `<div class="fclbVp" data-vpk="${E(v.pk)}">${avatarOf(v.n, v.g, 24)}<span class="nm">${E(v.n)}</span>` +
+        voices.map(v => `<div class="fclbVp" data-vpk="${E(v.pk)}"${v.peer ? ` title="${E(T('Right-click to change their volume'))}"` : ''}>${avatarOf(v.n, v.g, 24)}<span class="nm">${E(v.n)}</span>` +
             (v.cam ? `<i title="${E(T('Camera on'))}">${fc.ui.icon('video')}</i>` : '') + (v.scr ? `<i class="lv" title="${E(T('Sharing their screen'))}">${E(T('LIVE'))}</i>` : '') +
             (v.self && vr.muted ? `<i class="mu" title="${E(T('Muted'))}">${fc.ui.icon('ban')}</i>` : '') +
-            (v.peer && v.peer.state !== 'connected' ? `<i class="cn" title="${E(T('Connecting…'))}">…</i>` : '') + '</div>').join('') +
-        (inVoice ? `<div class="fclbVbar"><div class="tx"><b>${fc.ui.icon('wifi')}${E(T('Voice connected'))}</b><small>${E(lb.name)}</small></div>` +
+            (inVoice && !v.self && !(v.peer && v.peer.state === 'connected') ? `<i class="cn" title="${E((vr.tries.get(v.pk) || 0) > 2 ? T('Couldn’t connect — your networks don’t allow a direct line') : T('Connecting…'))}">${(vr.tries.get(v.pk) || 0) > 2 ? fc.ui.icon('warn') : '…'}</i>` : '') + '</div>').join('') +
+        (inVoice ? `<div class="fclbVbar"><div class="tx"><b>${fc.ui.icon('wifi')}${E(vr.noMic ? T('No microphone, listening only') : T('Voice connected'))}</b><small>${E(lb.name)}</small></div>` +
             fc.ui.btn('', { kind: vr.muted ? 'danger' : 'ghost', size: 'sm', icon: 'mic', act: 'lb-mute', title: vr.muted ? T('Unmute (Ctrl+Shift+M)') : T('Mute (Ctrl+Shift+M)') }) +
             fc.ui.btn('', { kind: vr.cam ? 'success' : 'ghost', size: 'sm', icon: vr.cam ? 'video' : 'videoOff', act: 'lb-cam', title: vr.cam ? T('Turn off camera') : T('Turn on camera') }) +
             fc.ui.btn('', { kind: vr.scr ? 'success' : 'ghost', size: 'sm', icon: 'screen', act: 'lb-scr', title: vr.scr ? T('Stop sharing') : T('Share your screen') }) +
@@ -2550,6 +2694,10 @@ function topHtml(L) {
     if (view.tab === 'events') {
         return `<span class="ti">${fc.ui.icon('calendar')}<b>${E(T('Events'))}</b></span><span class="sub">${E(T('Sets and meetups planned in this lobby'))}</span>` +
             `<span class="tl">${canMod(L) ? fc.ui.btn('Plan an event', { kind: 'brand', size: 'sm', icon: 'plus', act: 'lb-plan' }) : ''}</span>`;
+    }
+    if (view.tab === 'cup') {
+        const tools = TN() ? TN().toolsHtml(L, TNH) : '';
+        return `<span class="ti">${fc.ui.icon('bracket')}<b>${E(T('Tournament'))}</b></span><span class="sub">${tools ? '' : E(gameName(L.lb))}</span><span class="tl">${tools}</span>`;
     }
     if (view.tab === 'board') {
         return `<span class="ti">${fc.ui.icon('trophy')}<b>${E(T('Leaderboard'))}</b></span><span class="sub">${E(gameName(L.lb))}</span>` +
@@ -2698,6 +2846,11 @@ function chatHtml(L) {
                     `<a data-jump="${E(g.m)}">${E(T('Jump to it'))}</a> · <a data-act="lb-pins">${E(T('See all pinned messages'))}</a></span><time>${E(when(g.at))}</time></div>`;
                 return;
             }
+            if (g.sys === 'tn') {
+                out += `<div class="fclbSys pin">${fc.ui.icon('bracket')}<span>${Th(g.go ? '{name} started the tournament.' : '{name} opened sign-up for a tournament.', 'name', `<b>${E(n)}</b>`)} ` +
+                    `<a data-act="tn-see">${E(T('Open it'))}</a></span><time>${E(when(g.at))}</time></div>`;
+                return;
+            }
             // a group DM's own lines
             if (g.sys === 'add') {
                 const to = nameOf(L, g.to, g.n);
@@ -2736,10 +2889,11 @@ function chatHtml(L) {
         const line = (it) => {
             const mine = it.pk === L.pk, editing = view.ed === it.id;
             const body = editing ? '<div class="fclbEdSlot"></div>'
+                : it.poll && !it.fw ? pollHtml(L, it)
                 : it.fw ? `<div class="fwd"><div class="fwl">${fc.ui.icon('forward')}<i>${E(T('Forwarded'))}</i></div><div class="fwb"><span class="tx">${richText(it.x, meName)}</span>${embSlot(it)}` +
                     `<small>${E(it.fw.n)}${it.fw.at ? ' · ' + E(when(it.fw.at)) : ''}</small></div></div>`
                 : `<span class="tx">${jumbo(it.x) ? jumboHtml(it.x) : richText(it.x, meName)}${it.ed ? `<span class="edt" title="${E(when(it.ed))}"> (${E(T('edited'))})</span>` : ''}</span>${embSlot(it)}`;
-            return `<div class="ln${jumbo(it.x) ? ' jumbo' : ''}${mentions(it.x, meName) ? ' at' : ''}${pinned.has(it.id) ? ' pinned' : ''}${editing ? ' editing' : ''}${isSticker(it.x) ? ' stk' : ''}" data-mid="${E(it.id)}"${mine ? ' data-own="1"' : ''} title="${E(when(it.at))}">` +
+            return `<div class="ln${it.poll ? ' hasPoll' : jumbo(it.x) ? ' jumbo' : ''}${mentions(it.x, meName) ? ' at' : ''}${pinned.has(it.id) ? ' pinned' : ''}${editing ? ' editing' : ''}${isSticker(it.x) ? ' stk' : ''}" data-mid="${E(it.id)}"${mine && !it.poll ? ' data-own="1"' : ''} title="${E(when(it.at))}">` +
                 `${body}${rxHtml(it.id)}</div>`;
         };
         out += `<div class="fclbG${g.re ? ' re' : ''}">${quote}<div class="gr"><span class="av" data-who="${E(g.pk)}">${avatarOf(real, (m && m.g) || g.g, 40)}</span><div class="bd">` +
@@ -2752,6 +2906,56 @@ function chatHtml(L) {
     view.rx = fresh;
     view.rxn = view.rxn2;
     return out;
+}
+
+// 4.2: a poll: click an answer to vote, another to change it, the same one to take it back
+function pollHtml(L, m) {
+    const p = L.room.poll(m), live = !L.lb.removed && !L.lb.closed && !!L.pk && !L.lb.req;
+    const mine = p.opts.findIndex(o => o.pks.indexOf(L.pk) >= 0);
+    const top = Math.max(...p.opts.map(o => o.pks.length));
+    return `<div class="fclbPoll" role="group" aria-label="${E(p.q)}"><b class="q">${E(p.q)}</b>` + p.opts.map((o, i) => {
+        const n = o.pks.length, pc = p.total ? Math.round(n / p.total * 100) : 0;
+        const who = o.pks.slice(0, 8).map(pk => nameOf(L, pk)).join(', ') + (n > 8 ? ' ' + T('and {n} more', { n: n - 8 }) : '');
+        return `<button type="button" class="op${i === mine ? ' me' : ''}${n && n === top ? ' top' : ''}" data-vote="${i}" aria-pressed="${i === mine}"${who ? ` title="${E(who)}"` : ''}${live ? '' : ' disabled'}>` +
+            `<i class="bar" style="width:${pc}%"></i><span class="t">${E(o.t)}</span>${i === mine ? fc.ui.icon('check') : ''}<span class="n">${n ? `${n} <em>${pc}%</em>` : ''}</span></button>`;
+    }).join('') + `<small>${E(p.total ? fc.t.plural(p.total, '{n} vote', '{n} votes') : T('No votes yet'))}</small></div>`;
+}
+function pollModal(id) {
+    const L = rooms.get(id);
+    if (!L || L.lb.removed || L.lb.closed) return;
+    const row = (i) => `<input class="fc-input" data-a maxlength="${POLL_A}" placeholder="${E(T('Answer {n}', { n: i + 1 }))}" aria-label="${E(T('Answer {n}', { n: i + 1 }))}">`;
+    const m = fc.ui.modal({
+        title: T('Ask a question'), width: 440,
+        body: `<div class="fclbForm fclbPollForm"><label><span>${E(T('Question'))}</span><input class="fc-input" data-q maxlength="${POLL_Q}" placeholder="${E(T('Which game tonight?'))}"></label>` +
+            `<label class="as"><span>${E(T('Answers'))}</span></label><div class="rows">${row(0)}${row(1)}</div>` +
+            `${fc.ui.btn('Add an answer', { kind: 'ghost', size: 'sm', icon: 'plus', attrs: 'data-more' })}<p class="fc-note">${E(T('Everyone gets one vote and can change it. Votes aren’t anonymous.'))}</p></div>`,
+        actions: [{ label: T('Cancel'), kind: 'ghost' }, { label: T('Send poll'), fn: (b) => {
+            const q = b.querySelector('[data-q]'), as = [...b.querySelectorAll('[data-a]')];
+            if (!q.value.trim()) { q.focus(); return false; }
+            const p = cleanPoll({ q: q.value, a: as.map(x => x.value) });
+            if (!p) { fc.ui.toast(T('A poll needs at least two different answers'), { kind: 'warning' }); (as.find(x => !x.value.trim()) || as[1]).focus(); return false; }
+            if (!sendPoll(id, p.q, p.a)) { fc.ui.toast(T('Couldn’t send the poll. Try again.'), { kind: 'warning' }); return false; }
+            view.stick = true;
+        } }]
+    });
+    const rows = m.body.querySelector('.rows'), more = m.body.querySelector('[data-more]');
+    const add = () => {
+        const n = rows.children.length;
+        if (n >= POLL_MAX) return;
+        rows.insertAdjacentHTML('beforeend', row(n));
+        rows.lastElementChild.focus();
+        if (n + 1 >= POLL_MAX) more.style.display = 'none';
+    };
+    more.addEventListener('click', add);
+    // Enter: the next box, or a new answer after the last one
+    m.body.addEventListener('keydown', (e) => {
+        if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+        e.preventDefault();
+        const all = [...m.body.querySelectorAll('input')], next = all[all.indexOf(e.target) + 1];
+        if (next) next.focus(); else if (e.target.value.trim()) add();
+    });
+    keysInside(m.el);
+    setTimeout(() => m.body.querySelector('[data-q]').focus(), 30);
 }
 
 // the hover toolbar's buttons (one toolbar, moved to the message under the mouse)
@@ -2863,7 +3067,7 @@ function boxHtml(L) {
     const smile = em && em.pick ? `<span class="fclbBt" data-act="lb-emoji" title="${E(T('Emoji'))}">${fc.ui.icon('smile')}</span>` : '';
     const stk = up && up.openPicker ? `<span class="fclbBt" data-act="lb-sticker" title="${E(T('Stickers'))}">${fc.ui.icon('sticker')}</span>` : '';
     const ph = lb.dm ? T('Message @{name}', { name: dmName(lb) }) : lb.group ? T('Message {group}', { group: groupName(lb) }) : T('Message {lobby}', { lobby: lb.name });
-    return `<div class="fclbBox fcupHost">${tools[0]}<textarea class="fclbIn" rows="1" maxlength="${MAX_TEXT}" placeholder="${E(ph)}"></textarea>${tools[1]}${stk}${smile}</div>`;
+    return `<div class="fclbBox fcupHost">${tools[0]}<textarea class="fclbIn" rows="1" maxlength="${MAX_TEXT}" placeholder="${E(ph)}"></textarea>${tools[1]}${stk}${lb.dm ? '' : `<span class="fclbBt" data-act="lb-poll" title="${E(T('Ask a question (poll)'))}">${fc.ui.icon('poll')}</span>`}${smile}</div>`;
 }
 // the box's Enter for uploads (uploads.js sends what you typed with the file's link through this)
 function wireBox(foot) {
@@ -2996,7 +3200,7 @@ function homeHtml(L) {
             `<span class="sc">${s.w}–${s.l}</span><span class="l" data-who="${E(s.lose)}"><b>${E(nameOf(L, s.lose, b.n))}</b></span><time>${E(fc.fmt.ago(s.at))}</time></div>`;
     }).join('');
     const all = `<span class="fclbHlink" data-act="lb-tab" data-tab="board">${E(T('See the leaderboard'))}</span>`;
-    return `<div class="fclbHome">${ev ? `<div class="fclbHnext">${ev}</div>` : ''}` +
+    return `<div class="fclbHome">${TN() ? TN().homeHtml(L, TNH) : ''}${ev ? `<div class="fclbHnext">${ev}</div>` : ''}` +
         `<div class="fclbHrow">${card('free', T('Free to play'), p.free.length, free)}${card('sets', T('In a set'), p.playing.length, sets)}</div>` +
         `<div class="fclbHrow">${card('voice', T('Voice room'), vs.length ? vs.length + '/' + voiceMax(L) : '', voice)}${card('board', T('Leaderboard'), 0, board, rows.length ? all : '')}</div>` +
         (latest ? `<div class="fclbHrow">${card('latest', T('Latest sets'), 0, latest)}</div>` : '') + '</div>';
@@ -3036,7 +3240,7 @@ function boardHtml(L) {
     const since = view.range === 'month' ? monthStart() : 0;
     const rows = L.room.board(since);
     const king = L.room.king();
-    const note = `<p class="fclbBoardNote">${E(T('Sets between lobby members in {game} count by themselves, once both players report the same result (both need Fightcord 3.0). King of the lobby: the top player with 5 or more sets.', { game: gameName(L.lb) }))}</p>`;
+    const note = `<p class="fclbBoardNote">${E(T('Sets between lobby members in {game} count by themselves. One player with Fightcord is enough; if you both have it and the results don’t match, the set isn’t counted. King of the lobby: the top player with 5 or more sets.', { game: gameName(L.lb) }))}</p>`;
     if (!rows.length) return `<div class="fc-empty">${fc.ui.icon('trophy')}<div class="t">${E(view.range === 'month' ? T('No sets this month yet') : T('No sets yet'))}</div></div>` + note;
     return `<div class="fclbBoard"><div class="hr"><span class="n">#</span><span class="p">${E(T('Player'))}</span><span>${E(T('W–L'))}</span><span>${E(T('Win %'))}</span><span>${E(T('Streak'))}</span><span>${E(T('Rating'))}</span></div>` +
         rows.map((x, i) => {
@@ -3057,7 +3261,7 @@ function renderPage(first) {
     const dm = view.mode === 'dm';
     const body = view.page.body;
     if (!body.querySelector('.fclbWrap')) {
-        body.innerHTML = `<div class="fclbWrap"><div class="fclbSide" data-l3-dock="1"></div><div class="fclbMain fcupArea"><div class="fclbTop"></div><div class="fclbStage"></div><div class="fclbLog"></div><div class="fclbPane"></div>` +
+        body.innerHTML = `<div class="fclbWrap"><div class="fclbSide" data-l3-dock="1"></div><div class="fclbMain fcupArea"><div class="fclbBar"><div class="fclbTop"></div><div class="fclbEnd"></div></div><div class="fclbStage"></div><div class="fclbLog"></div><div class="fclbPane"></div>` +
             `<div class="fclbReply"></div><div class="fclbFoot"></div><div class="fclbTyp"></div><div class="fclbHl"></div><div class="fclbTb"></div></div><div class="fclbMem"></div></div>`;
     }
     // what had the keyboard (the editor and the search box are kept between renders)
@@ -3070,6 +3274,8 @@ function renderPage(first) {
     const main = body.querySelector('.fclbMain');
     if (main.dataset.tab !== tab) { main.dataset.tab = tab; hideTb(); }
     body.querySelector('.fclbWrap').classList.toggle('dm', dm);
+    // 4.2: Invite and Close live in this bar (the page had a second header with the same name over it)
+    set('.fclbEnd', (dm || !L || L.lb.removed || L.lb.closed ? '' : fc.ui.btn('Invite', { kind: 'brand', size: 'sm', icon: 'plus', act: 'lb-invite' })) + topB('lb-close', 'close', T('Close (Esc)')));
     // the DM page: the DM list on the left; the Friends view (HOME) or a DM on the right
     if (dm) set('.fclbSide', D && D.sideHtml ? D.sideHtml(view.id) : '');
     if (home) {
@@ -3105,7 +3311,7 @@ function renderPage(first) {
         placeEditor(log, edFocus);
         // at the bottom stays at the bottom (also when the reply bar takes some room)
         if ((first || view.stick) && log.scrollTop < log.scrollHeight - log.clientHeight) log.scrollTop = log.scrollHeight;
-    } else set('.fclbPane', tab === 'events' ? eventsHtml(L) : tab === 'lhome' ? homeHtml(L) : boardHtml(L));
+    } else set('.fclbPane', tab === 'events' ? eventsHtml(L) : tab === 'lhome' ? homeHtml(L) : tab === 'cup' && TN() ? TN().paneHtml(L, TNH) : boardHtml(L));
     if (view.page.el.contains(document.activeElement) || first) markReadQuiet(L);
     voiceTickClasses();
     // a new member's first look at the lobby (once the owner's welcome has arrived)
@@ -3233,7 +3439,7 @@ function onPageKey(e) {
     // ↑ in an empty box: edit your last message, like Discord
     if (e.key === 'ArrowUp' && !t.value) {
         const L = rooms.get(view.id);
-        const last = L && L.room.visible().filter(m => !m.sys && m.pk === L.pk).pop();
+        const last = L && L.room.visible().filter(m => !m.sys && !m.poll && m.pk === L.pk).pop();
         if (last) { e.preventDefault(); startEdit(L, last.id); }
         return;
     }
@@ -3249,6 +3455,10 @@ function onPageKey(e) {
 }
 // a right-click on a message: its menu
 function onPageContext(e) {
+    // someone in your call (the voice list, or their tile): how loud they are for you
+    const who = e.target.closest('.fclbVp[data-vpk], .fclbStage .tile[data-tile^="cam:"]');
+    const pk = who && (who.dataset.vpk || who.dataset.tile.slice(4));
+    if (pk && vr && vr.peers.has(pk)) { e.preventDefault(); volMenu({ x: e.clientX, y: e.clientY }, pk); return; }
     if (view.mode === 'dm') { const D = mod('dms'); if (D && D.pageContext && D.pageContext(e)) { e.preventDefault(); return; } }
     const ln = e.target.closest('.fclbLog .ln[data-mid]');
     const L = rooms.get(view.id);
@@ -3367,6 +3577,7 @@ function jumpTo(mid) {
 }
 
 function onPageClick(e) {
+    if (e.target.closest('.fclbEnd [data-act="lb-close"]')) { if (view.page) view.page.close(); return; }
     // the DM list, the Friends view, the profile: the DMs module's
     if (view.mode === 'dm') { const D = mod('dms'); if (D && D.pageClick && D.pageClick(e, view.id)) return; }
     const L = rooms.get(view.id);
@@ -3380,6 +3591,13 @@ function onPageClick(e) {
         else if (act0 === 'lb-gif' && up && up.openPicker) up.openPicker(bt, t);
         else if (act0 === 'lb-sticker' && up && up.openPicker) up.openPicker(bt, t, 'stickers');
         else if (act0 === 'lb-emoji') { const em = mod('emoji'); if (em && em.pick) em.pick(bt, (emoji) => { t.value += emoji; t.focus(); }); }
+        return;
+    }
+    if (act0 === 'lb-poll') { pollModal(L.lb.id); return; }
+    const vt = e.target.closest('[data-vote]');
+    if (vt) {
+        const ln = vt.closest('.ln[data-mid]');
+        if (ln && !vt.disabled) vote(L.lb.id, ln.dataset.mid, vt.classList.contains('me') ? -1 : +vt.dataset.vote);
         return;
     }
     // the call bar (3.8): camera, screen, mute, leave, a tile to watch big
@@ -3417,6 +3635,7 @@ function onPageClick(e) {
     if (tab) { view.range = tab.dataset.tab; renderPage(); return; }
     const a = e.target.closest('[data-act]');
     const act = a && a.dataset.act;
+    if (act && /^tn-/.test(act)) { if (TN()) TN().click(act, a, L, TNH); return; }
     if (act === 'lb-invite') { inviteModal(L.lb.id); return; }
     if (act === 'lb-menu') { lobbyMenu(a, L); return; }
     if (act === 'lb-tab') {
@@ -3484,7 +3703,7 @@ function msgMenu(anchor, L, mid) {
     const items = [];
     if (live && em && em.pick) items.push({ label: T('Add Reaction'), icon: 'smile', fn: () => em.pick(anchor, (emoji) => toggleReact(L, mid, emoji)) });
     if (live && em && em.pick) items.push({ label: T('Add Super Reaction'), icon: 'sparkle', fn: () => em.pick(anchor, (emoji) => toggleReact(L, mid, emoji, true)) });
-    if (live && mine) items.push({ label: T('Edit Message'), icon: 'edit', fn: () => startEdit(L, mid) });
+    if (live && mine && !m.poll) items.push({ label: T('Edit Message'), icon: 'edit', fn: () => startEdit(L, mid) });
     if (live) items.push({ label: T('Reply'), icon: 'reply', fn: () => { view.re = mid; renderPage(); const t = view.page.body.querySelector('.fclbIn'); if (t) t.focus(); } });
     items.push({ label: T('Forward'), icon: 'forward', fn: () => forwardModal(L, mid) });
     items.push({ label: T('Copy Text'), icon: 'copy', fn: () => { fc.ui.copy(m.x); fc.ui.toast(T('Copied'), { icon: 'copy' }); } });
@@ -3510,7 +3729,7 @@ function confirmDelete(L, mid, quick) {
 // edit in place: one editor, moved into the message's slot after every render (so what you type stays)
 function startEdit(L, mid) {
     const m = L.room.visible().find(x => x.id === mid);
-    if (!m || m.pk !== L.pk || L.lb.removed || L.lb.closed) return;
+    if (!m || m.poll || m.pk !== L.pk || L.lb.removed || L.lb.closed) return;
     view.ed = mid;
     if (!view.edEl) {
         const box = document.createElement('div');
@@ -3687,6 +3906,7 @@ function memberMenu(anchor, L, pk) {
         const st = statusOf(L, pk);
         if (st.on) items.push({ label: T('Challenge in {game}', { game: fc.fmt.short(gameName(L.lb), 24) }), icon: 'sword', fn: () => challenge(id, pk) });
     }
+    if (!self && vr && vr.id === id && vr.peers.has(pk)) items.push({ label: T('Voice volume: {n}%', { n: Math.round((cfg.vol && cfg.vol[pk] != null ? cfg.vol[pk] : 1) * 100) }), icon: 'speaker', fn: () => setTimeout(() => volMenu(rect, pk), 0) });
     const scout = mod('scout');
     if (scout && scout.openCard) items.push({ label: T('Scout card'), icon: 'search', fn: () => scout.openCard(m.n, null) });
     const box = view.page && view.page.el.querySelector('.fclbIn');
@@ -3774,7 +3994,10 @@ const CSS = `
 .fclbWrap { display: flex; flex: 1; min-width: 0; min-height: 0; }
 .fclbSide { flex: none; display: flex; flex-direction: column; width: 232px; background: var(--fc-s2); border-right: 1px solid var(--fc-divider); overflow: auto; }
 .fclbMain { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--fc-s3); }
-.fclbTop { display: flex; align-items: center; flex: none; height: 48px; padding: 0 12px 0 16px; box-sizing: border-box; border-bottom: 1px solid var(--fc-divider); }
+.fclbBar { flex: none; display: flex; align-items: center; height: 48px; padding-right: 10px; box-sizing: border-box; border-bottom: 1px solid var(--fc-divider); }
+.fclbEnd { flex: none; display: flex; align-items: center; }
+.fclbEnd .fc-btn { margin-right: 6px; }
+.fclbTop { display: flex; align-items: center; flex: 1; min-width: 0; height: 47px; padding: 0 8px 0 16px; box-sizing: border-box; }
 .fclbTop .ti { display: flex; align-items: center; flex: none; color: var(--fc-head); font: 600 var(--fc-fs-lg)/1 var(--fc-font); }
 .fclbTop .ti .fc-ic { width: 22px; height: 22px; margin-right: 8px; color: var(--fc-muted); }
 .fclbTop .sub { flex: 1; min-width: 0; margin-left: 12px; padding-left: 12px; border-left: 1px solid var(--fc-divider); color: var(--fc-muted); font: var(--fc-fs-ui)/18px var(--fc-font); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -3812,8 +4035,8 @@ const CSS = `
 .fclbHm .tx small .dot { flex: none; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--fc-danger); }
 .fclbHm .fc-btn { flex: none; margin-left: 10px; }
 /* one green Challenge at a time: the row you point at */
-.fclbHm:hover .fclbHgo, .fclbHgo:focus-visible { background: var(--fc-success); color: #fff; }
-.fclbHm:hover .fclbHwatch, .fclbHwatch:focus-visible { background: var(--fc-danger); color: #fff; }
+.fclbHm:hover .fclbHgo, html.fc-keys .fclbHgo:focus { background: var(--fc-success); color: #fff; }
+.fclbHm:hover .fclbHwatch, html.fc-keys .fclbHwatch:focus { background: var(--fc-danger); color: #fff; }
 .fclbHv { display: flex; flex-wrap: wrap; margin: 4px -4px 0; }
 .fclbHv .f { display: flex; flex-direction: column; align-items: center; width: 64px; margin: 0 4px 8px; }
 .fclbHv .f b { max-width: 100%; margin-top: 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--fc-text); font: 500 var(--fc-fs-sm)/1.2 var(--fc-font); }
@@ -3871,22 +4094,23 @@ const CSS = `
 .fclbGame .ico .em { font-size: var(--fc-fs-xl); line-height: 1; }
 .fclbGame .gn { position: absolute; left: 56px; right: 10px; bottom: 19px; z-index: 1; display: flex; align-items: center; color: #fff; font: 600 var(--fc-fs-ui)/1.2 var(--fc-font);
     overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-shadow: 0 1px 2px var(--fc-scrim-4); }
+.fclbGame .gn > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fclbGame .gn .fc-ic { width: 15px; height: 15px; margin-right: 6px; flex: none; }
-.fclbDesc { margin: 0 16px 4px; color: var(--fc-muted); font: var(--fc-fs-ui)/1.4 var(--fc-font); word-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-.fclbNext { display: flex; align-items: center; margin: 6px 8px 0; padding: 8px 10px; border-radius: var(--fc-r2); background: var(--fc-s1); cursor: pointer; transition: background-color var(--fc-fast); }
+.fclbDesc { flex: none; margin: 0 16px 4px; color: var(--fc-muted); font: var(--fc-fs-ui)/1.4 var(--fc-font); word-wrap: break-word; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.fclbNext { flex: none; display: flex; align-items: center; margin: 6px 8px 0; padding: 8px 10px; border-radius: var(--fc-r2); background: var(--fc-s1); cursor: pointer; transition: background-color var(--fc-fast); }
 .fclbNext:hover { background: var(--fc-hover); }
 .fclbNext > .fc-ic { width: 18px; height: 18px; margin-right: 10px; flex: none; color: var(--fc-success); }
 .fclbNext .tx { min-width: 0; }
 .fclbNext b { display: block; color: var(--fc-head); font: 600 var(--fc-fs-ui)/1.25 var(--fc-font); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fclbNext small { display: block; color: var(--fc-muted); font: var(--fc-fs-sm)/1.3 var(--fc-font); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.fclbCat { padding: 16px 8px 4px 16px; color: var(--fc-muted); font: 600 var(--fc-fs-sm)/1 var(--fc-font); text-transform: uppercase; letter-spacing: .02em; }
-.fclbCh { display: flex; align-items: center; height: 32px; margin: 1px 8px; padding: 0 8px; border-radius: var(--fc-r1); color: var(--fc-muted); font: 500 var(--fc-fs-chat)/1 var(--fc-font); cursor: pointer; }
+.fclbCat { flex: none; padding: 16px 8px 4px 16px; color: var(--fc-muted); font: 600 var(--fc-fs-sm)/1 var(--fc-font); text-transform: uppercase; letter-spacing: .02em; }
+.fclbCh { flex: none; display: flex; align-items: center; height: 32px; margin: 1px 8px; padding: 0 8px; border-radius: var(--fc-r1); color: var(--fc-muted); font: 500 var(--fc-fs-chat)/1 var(--fc-font); cursor: pointer; }
 .fclbCh:hover { background: var(--fc-hover); color: var(--fc-text); }
 .fclbCh.on, .fclbCh.joined { background: var(--fc-s4); color: var(--fc-head); }
 .fclbCh .fc-ic { width: 18px; height: 18px; margin-right: 6px; flex: none; }
 .fclbCh span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .fclbCh small { margin-left: 4px; padding: 0 6px; border-radius: var(--fc-r2); background: var(--fc-s4); font: 600 var(--fc-fs-xs)/16px var(--fc-font); color: var(--fc-text); }
-.fclbVp { display: flex; align-items: center; height: 30px; margin: 0 8px 0 32px; padding: 0 6px; border-radius: var(--fc-r1); color: var(--fc-text); font: 500 var(--fc-fs-md)/1 var(--fc-font); }
+.fclbVp { flex: none; display: flex; align-items: center; height: 30px; margin: 0 8px 0 32px; padding: 0 6px; border-radius: var(--fc-r1); color: var(--fc-text); font: 500 var(--fc-fs-md)/1 var(--fc-font); }
 .fclbVp:hover { background: var(--fc-hover); }
 .fclbVp .fc-avatar { margin-right: 8px; border-radius: 50%; transition: box-shadow var(--fc-fast); }
 .fclbVp.talk .fc-avatar { box-shadow: 0 0 0 2px var(--fc-success); }
@@ -3894,7 +4118,7 @@ const CSS = `
 .fclbVp i { font-style: normal; color: var(--fc-muted); margin-left: 4px; }
 .fclbVp i.mu { color: var(--fc-danger); }
 .fclbVp i .fc-ic { width: 14px; height: 14px; }
-.fclbVbar { display: flex; align-items: center; margin-top: auto; padding: 8px; background: var(--fc-s1); border-top: 1px solid var(--fc-divider); }
+.fclbVbar { flex: none; display: flex; align-items: center; margin-top: auto; padding: 8px; background: var(--fc-s1); border-top: 1px solid var(--fc-divider); }
 .fclbVbar .tx { flex: 1; min-width: 0; margin-right: 4px; }
 .fclbVbar .tx b { display: flex; align-items: center; color: var(--fc-success); font: 600 var(--fc-fs-md)/1.2 var(--fc-font); }
 .fclbVbar .tx b .fc-ic { width: 15px; height: 15px; margin-right: 5px; }
@@ -3942,6 +4166,24 @@ i.mk.dup { color: var(--fc-danger); }
 .fclbG .ln { color: var(--fc-text); font: var(--fc-fs-chat)/1.375 var(--fc-font); white-space: pre-wrap; word-wrap: break-word; user-select: text; }
 .fclbG .ln.at { margin: 0 -48px 0 -72px; padding: 0 48px 0 70px; border-left: 2px solid var(--fc-warning); background: rgba(240,178,50,.08); }
 .fclbG .ln.flash { animation: fclbFlash 1.8s ease-out; }
+.fclbPoll { box-sizing: border-box; width: 420px; max-width: 100%; margin: 4px 0; padding: 12px; border-radius: var(--fc-r2); background: var(--fc-tint-2); white-space: normal; user-select: none; }
+.fclbPoll .q { display: block; margin-bottom: 8px; color: var(--fc-head); font: 700 var(--fc-fs-md)/1.35 var(--fc-font); word-wrap: break-word; }
+.fclbPoll .op { position: relative; display: flex; align-items: center; width: 100%; min-height: 36px; margin: 0 0 6px; padding: 6px 10px; overflow: hidden; border: 1px solid var(--fc-tint-4, var(--fc-divider)); border-radius: var(--fc-r1);
+    background: transparent; color: var(--fc-text); font: var(--fc-fs-md)/1.35 var(--fc-font); text-align: left; cursor: pointer; }
+.fclbPoll .op:not([disabled]):hover { border-color: var(--fc-muted); }
+.fclbPoll .op[disabled] { cursor: default; }
+.fclbPoll .op > * { position: relative; }
+.fclbPoll .op .bar { position: absolute; left: 0; top: 0; bottom: 0; background: var(--fc-tint-3); transition: width .25s ease-out; }
+.fclbPoll .op.me { border-color: var(--fc-accent); color: var(--fc-head); }
+.fclbPoll .op.me .bar { background: var(--fc-accent); opacity: .22; }
+.fclbPoll .op .t { flex: 1; min-width: 0; word-wrap: break-word; }
+.fclbPoll .op.top .n { color: var(--fc-head); font-weight: 700; }
+.fclbPoll .op .fc-ic { flex: none; width: 16px; height: 16px; margin-left: 8px; color: var(--fc-accent); }
+.fclbPoll .op .n { flex: none; min-width: 56px; margin-left: 8px; text-align: right; color: var(--fc-muted); font-size: var(--fc-fs-ui); font-variant-numeric: tabular-nums; }
+.fclbPoll .op .n em { margin-left: 4px; font-style: normal; font-weight: 400; color: var(--fc-muted); }
+.fclbPoll small { display: block; margin-top: 2px; color: var(--fc-muted); font: var(--fc-fs-sm)/1.4 var(--fc-font); }
+.fclbPollForm .as { margin-bottom: 0; }
+.fclbPollForm .rows .fc-input { margin-bottom: 8px; }
 @keyframes fclbFlash { 0%, 35% { background-color: rgba(240,178,50,.2); } 100% { background-color: transparent; } }
 .fclbG .rxs { display: flex; flex-wrap: wrap; margin: 4px 0 2px; white-space: normal; }
 .fclbG .rx { display: inline-flex; align-items: center; height: 24px; margin: 0 4px 4px 0; padding: 0 7px; box-sizing: border-box; border: 1px solid transparent; border-radius: var(--fc-r2);
@@ -4378,9 +4620,10 @@ function start(f) {
         fc.ui.style('fclbStyle', null);
     });
     fc.watch(renderRail, { selector: '.mainToolbar .channelsList' });
+    fc.on('voice:devices', (e) => voiceDevices(e && e.what));
     fc.watch(renderPill, { selector: '.channelToolbar' });
     if (typeof window !== 'undefined') {
-        const bye = () => rooms.forEach(L => { if (pool && L.sk && !L.lb.removed) post(L, { t: 'bye' }, true); });
+        const bye = () => { voiceLeave(); rooms.forEach(L => { if (pool && L.sk && !L.lb.removed) post(L, { t: 'bye' }, true); }); };
         window.addEventListener('beforeunload', bye);
         fc.own(() => window.removeEventListener('beforeunload', bye));
     }
@@ -4454,12 +4697,17 @@ const api = {
     nick: (id, pk, n) => nick(id, pk, n),
     pin: (id, m, on) => pin(id, m, on),
     react: (id, m, e, on) => react(id, m, e, on),
+    sendPoll: (id, q, a) => sendPoll(id, q, a),
+    _tn: TNH,
+    vote: (id, m, v) => vote(id, m, v),
     planEvent: (id, o) => planEvent(id, o),
     cancelEvent: (id, e) => cancelEvent(id, e),
     rsvp: (id, e, go) => rsvp(id, e, go),
     reportSet: (set) => reportSet(set),
     code: (id) => { const lb = lobbyById(id), L = rooms.get(id); return lb && L ? encodeCode(lb.seeds[lb.epoch], L.room.owner || lb.owner) : ''; },
     inVoice: () => (vr ? vr.id : ''),
+    // in the same call as this player already? (voice.js: no second line to an opponent you're talking to)
+    inVoiceWith: (name) => { const L = vr && rooms.get(vr.id); return !!L && [...vr.peers.keys()].some(pk => lc((whoIs(L, pk) || L.live.get(pk) || {}).n) === lc(name)); },
     // who's in your lobbies: lower-case name -> the lobbies' names (for the member list)
     mates() {
         const out = new Map();
@@ -4536,6 +4784,7 @@ const api = {
     inboxSend: (pk, body) => inboxSend(pk, body),
     onInbox: (fn) => onInbox(fn),
     dmStatus(pk) { const lb = dmOf(pk), L = lb && rooms.get(lb.id); return L ? statusOf(L, pk) : null; },
+    setVol: (pk, v) => setVol(pk, v),
     _voicePeers: () => (vr ? [...vr.peers].map(([pk, p]) => ({ pk, state: p.state })) : []),
     _me: (id) => { const L = rooms.get(id); return L ? L.pk : ''; },
     _relays: () => (pool ? pool.open() : 0),
@@ -4615,7 +4864,7 @@ const api = {
             draw(); const iv = setInterval(draw, 100); timers.push(iv);
             return c.captureStream ? c.captureStream(10) : null;
         };
-        vr = { id: L.lb.id, sid: 'me', peers: new Map(), muted: !!p.muted, gateSt: {}, mic: null, cam: p.cam ? fake(me() || 'You', 200) : null, scr: p.scr ? fake('Screen', 280, 1280, 720) : null, paused: false, els: new Map(), focus: p.focus || '' };
+        vr = { id: L.lb.id, sid: 'me', peers: new Map(), tries: new Map(), muted: !!p.muted, gateSt: {}, mic: null, cam: p.cam ? fake(me() || 'You', 200) : null, scr: p.scr ? fake('Screen', 280, 1280, 720) : null, paused: false, els: new Map(), focus: p.focus || '' };
         (p.peers || []).forEach(([pk, cam, scr]) => {
             const m = whoIs(L, pk) || {};
             vr.peers.set(pk, { sid: 'vs' + pk, state: 'connected', vid: [cam ? fake(m.n || '?', 330) : null, scr ? fake((m.n || '?') + ' · 3rd Strike', 20, 1280, 720) : null] });
@@ -4669,12 +4918,22 @@ const api = {
             [['k2', 'gg', '🔥'], ['k3', 'gg', '🔥'], ['k4', 'gg', '🔥'], ['me', 'gg', '❤️'], ['k1', 'br', '👍'], ['k2', 'br', '👍'], ['k3', 'rem', '😂'], ['k1', 'rem', '😂']]
                 .forEach(([pk, k, e], n) => ids[k] && ev(pk, { t: 'react', m: ids[k], e, on: true }, now() - 60000 + n));
             if (ids.gg) ev('k1', { t: 'react', m: ids.gg, e: '🔥', on: true, sp: 1 }, now() - 59000);
+            const po = { q: 'What do we play on Friday?', a: ['3rd Strike', 'Vampire Savior', 'KOF 98', 'Whatever has the most people waiting'] };
+            const pid = ev('k3', { t: 'msg', x: pollText(po), n: (people.find(q => q[1] === 'k3') || [])[0], poll: po }, now() - 40000);
+            [['k1', 0], ['k2', 0], ['k3', 1], ['k4', 3], ['me', 0]].forEach(([pk, v], n) => ev(pk, { t: 'vote', m: pid, v }, now() - 30000 + n));
             if (ids.br) ev('me', { t: 'pin', m: ids.br, on: true }, now() - 90000);
             ev('k3', { t: 'nick', pk: 'k4', n: 'Sensei' }, t0 + 900000);
             [['me', 'evfri', 'Friday FT10s', 2 * 3600000 + 25 * 60000, 10, 'Winner stays on. Bring your best Urien.'], ['k3', 'evsun', 'Sunday bracket', 3 * 86400000, 3, 'Double elimination, the bracket link is pinned.']]
                 .forEach(([pk, e, name, inMs, ft, note], n) => ev(pk, { t: 'evt', e, title: name, when: now() + inMs, ft, desc: note }, now() - 3600000 + n));
             [['me', 'evfri', 1], ['k1', 'evfri', 1], ['k2', 'evfri', 1], ['k3', 'evfri', 1], ['k5', 'evfri', 0], ['k1', 'evsun', 1], ['k4', 'evsun', 1]]
                 .forEach(([pk, e, go], n) => ev(pk, { t: 'rsvp', e, go: !!go }, now() - 3000000 + n));
+            if (p.cup) {
+                ev('me', { t: 'tn', k: 'cup1', name: 'Friday cup', ft: 3 }, now() - 7200000);
+                ['me', 'k1', 'k2', 'k3', 'k4', 'k5'].slice(0, p.cup === 'signup' ? 4 : 6).forEach((pk, i) => ev(pk, { t: 'tn-in', k: 'cup1', on: true }, now() - 7100000 + i));
+                if (p.cup !== 'signup') ev('me', { t: 'tn-go', k: 'cup1', order: ['k1', 'me', 'k3', 'k2', 'k4', 'k5'].map(pk => [pk, pk === 'me' ? meName : (people.find(q => q[1] === pk) || [])[0]]) }, now() - 7000000);
+                if (p.cup !== 'signup') ev('k3', { t: 'set', q: 'cq1', o: 'k5', w: 3, l: 1 }, now() - 60000), ev('k5', { t: 'set', q: 'cq1', o: 'k3', w: 1, l: 3 }, now() - 59000);
+                if (p.cup !== 'signup') ev('k2', { t: 'set', q: 'cq2', o: 'k4', w: 3, l: 2 }, now() - 50000);
+            }
             // sets: both players report the same result
             const sets = [['k1', 'k2', 3, 1], ['k1', 'k3', 3, 2], ['me', 'k1', 2, 3], ['k2', 'me', 1, 3], ['k1', 'k4', 3, 0], ['k1', 'k5', 3, 1], ['me', 'k3', 3, 2],
                 ['k3', 'k2', 3, 0], ['me', 'k4', 3, 1], ['k1', 'me', 3, 2], ['k5', 'k4', 3, 2], ['k2', 'k5', 3, 1]];

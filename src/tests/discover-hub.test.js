@@ -48,3 +48,22 @@ test('hub shown: the rows below skip the first 4 matches and 3 friends / rivals 
     const none = disc.hubShown(null);
     assert.equal(none.names.size + none.quarks.size, 0);
 });
+
+test('card names, 4.2: no set details, unless two versions sit side by side', () => {
+    const sf3 = 'Street Fighter III 3rd Strike: Fight for the Future (Japan 990512, NO CD)';
+    const vo = 'Cyber Troopers - Virtual-On (USA) (Flycast) [NAOMI]';
+    const a = 'The King of Fighters 2002 (NGM-2650)', b = 'The King of Fighters 2002 (bootleg set 1)';
+    const n = disc.cardNames([sf3, vo, a, b, '(untitled)']);
+    assert.equal(n[sf3], 'Street Fighter III 3rd Strike: Fight for the Future');
+    assert.equal(n[vo], 'Cyber Troopers - Virtual-On');
+    assert.deepEqual([n[a], n[b]], [a, b], 'the same game twice keeps what tells them apart');
+    assert.equal(n['(untitled)'], '(untitled)', 'never an empty name');
+    assert.equal(disc.cardNames([a, a])[a], 'The King of Fighters 2002', 'one game in two rows is still one game');
+});
+
+test('events, 4.2: "Show all" goes past this week, the default does not', () => {
+    const now = new Date(2026, 9, 1, 12).getTime(), day = 86400000;
+    const list = [{ key: 'a', date: now + day }, { key: 'b', date: now + 20 * day }];
+    assert.deepEqual(disc.eventsWeek(list, now).map(e => e.key), ['a']);
+    assert.deepEqual(disc.eventsWeek(list, now, true, 400).map(e => e.key), ['a', 'b']);
+});

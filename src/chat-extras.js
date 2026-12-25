@@ -1022,7 +1022,7 @@ html.fcx-syscards body .chatContent .messageWrapper.endgame.fcx-lost .endgameMes
 html.l4 body .chatContent .messageWrapper.chat .message.chat .line.fcx-mention,
 html.l4 body .chatContent .messageWrapper.chat .message.chat.fcx-mention-head > header { background: var(--fc-accent-soft) !important; box-shadow: inset 3px 0 0 var(--fc-accent) !important; }
 html.l4 body .chatContent .messageWrapper.chat .message.chat:hover { border-radius: 3px !important; }
-html.l4 body .chatContent .messageWrapper.fcx-gap > .message::before { font: 400 13px/14px var(--l4-display) !important; letter-spacing: .06em !important; color: var(--dc-muted) !important; }
+html.l4 body .chatContent .messageWrapper.fcx-gap > .message::before { font: 700 13px/14px var(--fc-font) !important; letter-spacing: .01em !important; color: var(--dc-muted) !important; }
 /* the challenge lines: plates with an edge (accepted green, declined / errors red, yours in the accent) */
 html.l4.fcx-syscards body .chatContent .messageWrapper.requestChallenge .wrapUpWrapper,
 html.l4.fcx-syscards body .chatContent .messageWrapper.challengeRequested .challengeWrapper .title,

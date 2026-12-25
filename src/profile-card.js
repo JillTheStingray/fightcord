@@ -715,7 +715,7 @@ html.fcpc-on .buttonBar .userButton .userStateMenu { opacity: 0 !important; poin
 .pcEdMains { display: grid; grid-template-columns: repeat(auto-fill, 36px); grid-gap: 4px; margin: 8px 0 4px; }
 .pcEdMains button { display: block; width: 36px; height: 36px; padding: 1px; border: 0; border-radius: 10px; background: none; cursor: pointer; opacity: .55;
     transition: opacity var(--fc-fast), box-shadow var(--fc-fast); }
-.pcEdMains button:hover, .pcEdMains button:focus-visible { opacity: .9; }
+.pcEdMains button:hover, html.fc-keys .pcEdMains button:focus { opacity: .9; }
 .pcEdMains button.sug { opacity: .85; box-shadow: inset 0 0 0 1.5px var(--fc-tint-4); }
 .pcEdMains button.on { opacity: 1; box-shadow: 0 0 0 2px var(--fc-accent); }
 .pcEdFr { display: flex; flex-direction: column; align-items: center; width: 64px; margin: 0 8px 8px 0; padding: 10px 0 6px; border-radius: var(--fc-r2); background: var(--fc-s2); cursor: pointer; }

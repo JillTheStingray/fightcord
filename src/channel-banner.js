@@ -299,7 +299,7 @@ html.l4 body .usersListWrapper .usersOnlineTitle { display: none !important; }
 .cbnCShade { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(180deg, rgba(8,10,14,.05) 0%, rgba(8,10,14,.45) 45%, rgba(8,10,14,.92) 100%); }
 .cbnCName { position: absolute; left: 12px; right: 12px; bottom: 9px; font: 400 21px/1.02 var(--l4-display); letter-spacing: .02em; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.5);
     display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.cbnCRanked { position: absolute; top: 8px; right: 10px; padding: 0 8px; font: 400 12px/18px var(--l4-display); letter-spacing: .06em;
+.cbnCRanked { position: absolute; top: 8px; right: 10px; padding: 0 8px; font: 700 12px/18px var(--fc-font); letter-spacing: .01em;
     color: var(--dc-on-accent, #14100a); background: var(--fc-accent); transform: skewX(-10deg); }
 .cbnCBody { padding: 8px 12px 10px; }
 .cbnCLine { display: flex; align-items: center; color: var(--dc-muted); }
@@ -314,7 +314,7 @@ html.l4 body .usersListWrapper .usersOnlineTitle { display: none !important; }
     background: var(--fc-tint-1); transition: background-color var(--fc-fast) ease; }
 .cbnCMine .me:hover { background: var(--fc-tint-2); }
 .cbnCMine .me .fc-tag { margin-right: 8px; }
-.cbnCMine .rec b { font: 400 17px/1 var(--l4-display); letter-spacing: .03em; color: var(--dc-head); }
+.cbnCMine .rec b { font: 700 15px/1 var(--fc-font); letter-spacing: .01em; color: var(--dc-head); }
 .cbnCMine .rec em { margin-left: 6px; font-style: normal; color: var(--dc-muted); }
 .cbnCMine .rec.none { color: var(--dc-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cbnCBtn { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 6px; border-radius: 4px; cursor: pointer;

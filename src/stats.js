@@ -90,7 +90,7 @@ const replayUrl = (s) => fc.data.replayUrl(emuFor(s), s.rom, s.quark);
 
 function when(t) {
     const d = new Date(t);
-    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleDateString(fc.t.locale(), { month: 'short', day: 'numeric' }) + ' · ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
 function setRow(s) {
@@ -146,16 +146,17 @@ function lineChart(sets) {
     const pts = b.list.map((p, i) => [x(i), y(p.w / (p.w + p.l)), p]);
     const line = pts.map(([px, py]) => px.toFixed(1) + ',' + py.toFixed(1)).join(' ');
     const area = `${P},${H - P} ${line} ${(W - P)},${H - P}`;
-    const day = (k) => new Date(k * b.step).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    return `<svg class="fcsChart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    const day = (k) => new Date(k * b.step).toLocaleDateString(fc.t.locale(), { month: 'short', day: 'numeric' });
+    // (the picture is stretched to the card, so the dots are round-capped strokes: those don’t stretch)
+    return `<div class="fcsPlot"><span class="half">50%</span><svg class="fcsChart" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
         <defs><linearGradient id="fcsFill" x1="0" x2="0" y1="0" y2="1">
             <stop offset="0" stop-color="var(--fc-accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--fc-accent)" stop-opacity="0"/></linearGradient></defs>
         ${[0.25, 0.5, 0.75].map(r => `<line x1="${P}" x2="${W - P}" y1="${y(r)}" y2="${y(r)}" class="${r === .5 ? 'mid' : 'grid'}"/>`).join('')}
         <polygon points="${area}" fill="url(#fcsFill)"/>
         <polyline points="${line}" class="ln"/>
-        ${pts.map(([px, py, p]) => `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="3.5" class="pt"><title>${day(p.k)}: ${p.w}–${p.l} (${pct(p.w / (p.w + p.l))})</title></circle>`).join('')}
-    </svg>
-    <div class="fcsAxis"><span>${day(b.list[0].k)}</span><span>50%</span><span>${day(b.list[b.list.length - 1].k)}</span></div>`;
+        ${pts.map(([px, py, p]) => `<g><path d="M${px.toFixed(1)},${py.toFixed(1)}h.01" class="ring"/><path d="M${px.toFixed(1)},${py.toFixed(1)}h.01" class="pt"/><title>${day(p.k)}: ${p.w}–${p.l} (${pct(p.w / (p.w + p.l))})</title></g>`).join('')}
+    </svg></div>
+    <div class="fcsAxis"><span>${day(b.list[0].k)}</span><span>${day(b.list[b.list.length - 1].k)}</span></div>`;
 }
 
 /* ------------------------------------------------------------- head-to-head */
@@ -264,7 +265,7 @@ function overviewHtml() {
     const oppRow = (x) => `<div class="fcsRow"><span class="n" data-opp="${E(x.o)}" title="${ET('Head-to-head with {name}', { name: x.o })}">${E(x.o)}</span><span class="r">${rec(x.t)}</span>
         <span class="p ${x.t.rate == null ? '' : x.t.rate >= .5 ? 'good' : 'bad'}">${x.t.rate == null ? '—' : pct(x.t.rate)}</span></div>`;
     const none = '<div class="fc-muted">—</div>', few = '<div class="fc-muted">' + ET('Not enough sets against anyone yet.') + '</div>';
-    return `<div class="fcsTop">
+    return `<div class="fcsTop six">
             ${tile(rec(t), ET('record') + (t.u ? ' · ' + ET('{n} unknown', { n: t.u }) : ''))}
             ${tile(t.rate == null ? '—' : pct(t.rate), ET('win rate') + bar(t.rate))}
             ${tile(fc.fmt.num(t.n), ET('sets played'))}
@@ -713,7 +714,14 @@ function onPageClick(e) {
     const star = e.target.closest('[data-star]');
     if (star && star.dataset.star) {
         const set = allSets().find(x => x.quark === star.dataset.star);
-        if (set) { fc.history.update(set.quark, { star: !set.star }); render(); }
+        if (set) {
+            const on = !set.star, keep = fc.modules.get('saved-replays'), url = replayUrl(set);
+            fc.history.update(set.quark, { star: on });
+            // 4.2: the same star as in the game hub's saved replays
+            if (keep && on && url) keep.save({ replay: url, a: fc.app.me(), b: set.opp, sa: set.mine, sb: set.theirs, ft: set.ft, at: set.at, game: set.channel || set.game }, true);
+            else if (keep && !on) keep.remove(String(set.quark));
+            render();
+        }
         return;
     }
     const sh = e.target.closest('[data-share]');
@@ -752,15 +760,18 @@ function close() { if (page) page.close(); }
 
 const CSS = `
 #fcsStats .fc-page-b { padding-top: 8px; }
-#fcsStats .fcsSeg { display: flex; padding: 3px; border-radius: var(--fc-r2); background: var(--fc-s1); }
+#fcsStats .fc-page-h .t, #fcsStats .fc-page-h .fc-btn { white-space: nowrap; flex: none; }
+#fcsStats .fc-page-h .tools { min-width: 0; }
+#fcsStats .fcsSeg { flex: none; white-space: nowrap; display: flex; padding: 3px; border-radius: var(--fc-r2); background: var(--fc-s1); }
 #fcsStats .fcsSeg span { padding: 4px 10px; border-radius: 6px; font-size: var(--fc-fs-ui); font-weight: 600; color: var(--fc-muted); cursor: pointer; }
 #fcsStats .fcsSeg span.on { background: var(--fc-s4); color: var(--fc-head); }
-#fcsStats .fcsGame { height: 30px; font-size: var(--fc-fs-ui); max-width: 220px; }
+#fcsStats .fcsGame { flex: 0 1 220px; min-width: 70px; height: 30px; font-size: var(--fc-fs-ui); max-width: 220px; }
 #fcsStats .fcsTabs { margin: 0 0 12px; }
 #fcsStats .fcsNote { min-height: 18px; font-size: var(--fc-fs-ui); color: var(--fc-success); }
-#fcsStats .fcsTop { display: flex; flex-wrap: wrap; margin: 4px -6px 0; }
-#fcsStats .fcsTop > .fc-tile { flex: 1 1 140px; margin: 6px; }
-#fcsStats .fcsBig { flex: 1 1 140px; margin: 6px; padding: 14px 16px; }
+#fcsStats .fcsTop { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); grid-gap: 12px; margin: 10px 0 0; }
+#fcsStats .fcsTop > .fc-tile { margin: 0; }
+@media (max-width: 1150px) { #fcsStats .fcsTop.six { grid-template-columns: repeat(3, 1fr); } }
+#fcsStats .fcsBig { padding: 14px 16px; }
 #fcsStats .fcsBig .v { font-size: var(--fc-fs-2xl); font-weight: 800; }
 #fcsStats .fcsBig .v.good { color: var(--fc-success); } #fcsStats .fcsBig .v.bad { color: var(--fc-danger); }
 #fcsStats .fcsBig .k { text-transform: none; letter-spacing: 0; font-weight: 500; font-size: var(--fc-fs-sm); }
@@ -783,7 +794,11 @@ const CSS = `
 #fcsStats .fcsChart .grid { stroke: var(--fc-tint-2); stroke-width: 1; }
 #fcsStats .fcsChart .mid { stroke: rgba(255,255,255,.18); stroke-width: 1; stroke-dasharray: 4 4; }
 #fcsStats .fcsChart .ln { fill: none; stroke: var(--fc-accent); stroke-width: 2.5; vector-effect: non-scaling-stroke; }
-#fcsStats .fcsChart .pt { fill: var(--fc-accent); stroke: var(--fc-s2); stroke-width: 2; vector-effect: non-scaling-stroke; }
+#fcsStats .fcsChart .pt, #fcsStats .fcsChart .ring { fill: none; stroke: var(--fc-accent); stroke-width: 7; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+#fcsStats .fcsChart .ring { stroke: var(--fc-s2); stroke-width: 11; }
+#fcsStats .fcsPlot { position: relative; padding-left: 30px; }
+#fcsStats .fcsPlot + .fcsAxis { padding-left: 30px; }
+#fcsStats .fcsPlot .half { position: absolute; left: 0; top: 50%; padding: 0 5px 1px 0; margin-top: -8px; font-size: var(--fc-fs-xs); line-height: 15px; color: var(--fc-muted); background: var(--fc-s2); pointer-events: none; }
 #fcsStats .fcsAxis { display: flex; justify-content: space-between; font-size: var(--fc-fs-xs); color: var(--fc-muted); margin-top: 4px; }
 #fcsStats .fcsSessions { display: flex; align-items: flex-end; height: 130px; }
 #fcsStats .fcsSessions .s { flex: 1; display: flex; flex-direction: column; align-items: center; height: 100%; cursor: pointer; border-radius: 6px; }
@@ -798,7 +813,7 @@ const CSS = `
 #fcsStats .fcsBack { margin: 4px 0 8px -8px; }
 /* 4.0: the numbers in the display font, card titles behind the accent bar, the period as square pills */
 html.l4 #fcsStats .fcsBig .v { font: 400 34px/1.05 var(--l4-display); letter-spacing: .03em; }
-html.l4 #fcsStats h4 { position: relative; padding-left: 11px; font: 400 17px/1.25 var(--l4-display); letter-spacing: .03em; }
+html.l4 #fcsStats h4 { position: relative; padding-left: 11px; font: 700 15px/1.25 var(--fc-font); letter-spacing: .01em; }
 html.l4 #fcsStats h4::before { content: ''; position: absolute; left: 0; top: 3px; height: 15px; width: 3px; background: var(--fc-accent); transform: skewX(-12deg); }
 html.l4 #fcsStats h4 small { font-family: var(--fc-font); letter-spacing: 0; }
 html.l4 #fcsStats .fcsSeg { border-radius: 4px; }

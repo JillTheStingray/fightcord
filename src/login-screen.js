@@ -61,7 +61,7 @@ function lastSession(sets) {
     return {
         w: mine.filter(s => s.result === 'won').length,
         l: mine.filter(s => s.result === 'lost').length,
-        game: String(last.game || last.channel || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/:.*$/, ''),
+        game: String(last.channel || last.game || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/:.*$/, ''),
         at: last.at,
         rank: last.myRank || 0
     };

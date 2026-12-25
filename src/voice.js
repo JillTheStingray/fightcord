@@ -234,13 +234,17 @@ function Session(me, opp, opts) {
             if (first && s.meJoined) out.push({ send: msg('join') });
             return out.concat(maybeCall());
         }
-        if (m.t === 'offer' && s.meJoined && !isCaller(me, opp)) { s.state = 'connected'; return [{ answer: m.sdp }]; }
-        if (m.t === 'answer' && s.called) { s.state = 'connected'; return [{ accept: m.sdp }]; }
+        // n: which try this is, so a late answer to an older offer isn't used (Fightcords before 4.2 send none)
+        const nth = m.n ? { n: m.n } : {};
+        if (m.t === 'offer' && s.meJoined && !isCaller(me, opp)) { s.state = 'connected'; return [Object.assign({ answer: m.sdp }, nth)]; }
+        if (m.t === 'answer' && s.called) { s.state = 'connected'; return [Object.assign({ accept: m.sdp }, nth)]; }
+        if (m.t === 'again' && s.called) return [{ again: true }];      // their side lost the line: call once more
         if (m.t === 'leave') { s.state = 'ended'; return [{ end: 'they left' }]; }
         return out;
     };
-    s.offerMsg = (sdp) => msg('offer', { sdp });
-    s.answerMsg = (sdp) => msg('answer', { sdp });
+    s.offerMsg = (sdp, n) => msg('offer', n ? { sdp, n } : { sdp });
+    s.answerMsg = (sdp, n) => msg('answer', n ? { sdp, n } : { sdp });
+    s.againMsg = () => msg('again');
     return s;
 }
 
@@ -317,7 +321,8 @@ module.exports.Relays = Relays;
 
 /* ======================================================= the call (browser) */
 
-let sess = null;      // { s: Session, relays, pc, mic, gateSt, timers[], opp, status, muted, remote: {el, level} }
+let sess = null;      // { s: Session, relays, pc, mic, micLevel, noMic, gateSt, timers[], opp, status, muted, remoteEl, remoteLevel }
+let declined = '';    // you said "Not now" or left: not asked again for this set (the match starting asks too)
 
 function status(text, kind) {
     if (!sess) return;
@@ -334,6 +339,44 @@ async function getMic() {
         if (cfg.mic) return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
         throw e;
     }
+}
+
+// Your mic's level for the noise gate. It listens to a copy: the gate switches the mic's own track off, and
+// an off track is silent for the meter too, so before 4.2 the gate closed at once and never opened again
+function ear(stream) {
+    const copy = stream.clone ? stream.clone() : stream;
+    const read = meter(copy);
+    const level = () => read();
+    level.stop = () => { if (read.stop) read.stop(); if (copy !== stream) copy.getTracks().forEach(t => t.stop()); };
+    return level;
+}
+// no microphone: an empty line, so you still hear the others
+function silence() {
+    const ctx = fc.sound.ctx();
+    return ctx && ctx.createMediaStreamDestination ? ctx.createMediaStreamDestination().stream : null;
+}
+// Opens your mic for x (a set's voice, a lobby's voice room), or puts another one in while you talk (picked in
+// Settings, plugged in, unplugged). x gets mic, micLevel, noMic. false: x ended meanwhile, and the mic is off again
+async function useMic(x, alive, lines) {
+    const turn = x.micTurn = (x.micTurn || 0) + 1;
+    let s = null, err = null;
+    try { s = await getMic(); } catch (e) { err = e; s = silence(); if (!s) throw e; }
+    if (!alive() || x.micTurn !== turn) { s.getTracks().forEach(t => t.stop()); return false; }
+    const old = x.mic, oldLevel = x.micLevel;
+    x.mic = s;
+    x.noMic = err ? (err.name || err.message || 'error') : '';
+    x.micLevel = err ? () => 0 : ear(s);
+    x.gateSt = {};
+    const tr = s.getAudioTracks()[0] || null;
+    if (tr) {
+        tr.enabled = false;                                   // the gate opens it
+        if (!err) tr.onended = () => { if (alive() && x.mic === s) useMic(x, alive, lines).catch(e => fc.log.warn('voice mic', e.message)); };
+    }
+    lines().forEach(pc => { const se = pc && pc.getSenders ? pc.getSenders().find(q => q.track && q.track.kind === 'audio') : null; if (se) se.replaceTrack(tr).catch(() => {}); });
+    if (oldLevel && oldLevel.stop) oldLevel.stop();
+    if (old) old.getTracks().forEach(t => t.stop());
+    if (err) fc.ui.toast(T('Microphone unavailable ({error})', { error: x.noMic }), { kind: 'warning', icon: 'mic', sub: T('You can still listen. Pick a microphone in Settings → Voice chat.') });
+    return true;
 }
 
 // level 0..1 of a stream, read by the caller every ~50 ms
@@ -368,66 +411,116 @@ function gathered(pc) {
     });
 }
 
-async function makePc() {
+// let go of the line to them (the mic stays)
+function dropLine(x) {
+    const pc = x.pc;
+    x.pc = null;
+    clearTimeout(x.lineT);
+    if (pc) { try { pc.close(); } catch (e) { /* closed */ } }
+    if (x.remoteLevel && x.remoteLevel.stop) x.remoteLevel.stop();
+    x.remoteLevel = null;
+    if (x.remoteEl) { x.remoteEl.pause(); x.remoteEl.srcObject = null; }
+}
+// a new line for this session; null when the session ended, or a newer try started, while the mic was opening
+async function makePc(x) {
+    const turn = x.turn = (x.turn || 0) + 1;
+    dropLine(x);
+    if (!x.mic) {
+        if (!x.micP) x.micP = useMic(x, () => sess === x, () => [x.pc]);
+        try { await x.micP; } finally { x.micP = null; }
+    }
+    if (sess !== x || x.turn !== turn || !x.mic) return null;
     const pc = new RTCPeerConnection({ iceServers: ICE });
-    sess.pc = pc;
-    sess.mic = await getMic();
-    sess.mic.getAudioTracks().forEach(tr => pc.addTrack(tr, sess.mic));
-    sess.micLevel = meter(sess.mic);
+    x.pc = pc;
+    x.mic.getAudioTracks().forEach(tr => pc.addTrack(tr, x.mic));
     pc.ontrack = (e) => {
-        if (!sess || sess.pc !== pc) return;
-        const el = sess.remoteEl || (sess.remoteEl = new Audio());
+        if (sess !== x || x.pc !== pc) return;
+        const el = x.remoteEl || (x.remoteEl = new Audio());
         el.srcObject = e.streams[0];
-        el.volume = Math.max(0, Math.min(1, +cfg.volume || 0.9));
+        el.volume = Math.max(0, Math.min(1, cfg.volume == null ? 0.9 : +cfg.volume));
         if (cfg.output && el.setSinkId) el.setSinkId(cfg.output).catch(() => {});
         el.play().catch(() => {});
-        sess.remoteLevel = meter(e.streams[0]);
+        if (x.remoteLevel && x.remoteLevel.stop) x.remoteLevel.stop();
+        x.remoteLevel = meter(e.streams[0]);
     };
     pc.onconnectionstatechange = () => {
-        if (!sess || sess.pc !== pc) return;
+        if (sess !== x || x.pc !== pc) return;
         const st = pc.connectionState;
-        if (st === 'connected') { status(T('Connected'), 'on'); fc.sound.tone([[660, 0, .08], [990, .08, .12]], { volume: .6 }); }
-        else if (st === 'failed') { status(T('Couldn’t connect — your networks don’t allow a direct line'), 'bad'); }
-        else if (st === 'disconnected') status(T('Reconnecting…'));
+        if (st === 'connected') {
+            clearTimeout(x.lineT);
+            x.tries = 0;
+            status(x.noMic ? T('No microphone, listening only') : T('Connected'), 'on');
+            if (!x.greeted) { x.greeted = true; fc.sound.tone([[660, 0, .08], [990, .08, .12]], { volume: .6 }); }
+        } else if (st === 'failed') lineLost(x, 0);
+        else if (st === 'disconnected') { status(T('Reconnecting…')); lineLost(x, 6000); }
     };
+    lineLost(x, LINE_MS);                                     // not up by then: a message got lost, or no way through
     return pc;
+}
+// The line didn't come up, or broke: try again a few times. The caller calls; the other side asks for it
+const LINE_MS = 15000, TRIES = 4;
+function lineLost(x, wait) {
+    clearTimeout(x.lineT);
+    x.lineT = setTimeout(() => {
+        if (sess !== x || (x.pc && x.pc.connectionState === 'connected')) return;
+        x.tries = (x.tries || 0) + 1;
+        if (x.tries > TRIES) { dropLine(x); status(T('Couldn’t connect — your networks don’t allow a direct line'), 'bad'); return; }
+        status(T('Reconnecting…'));
+        if (isCaller(x.s.me, x.s.opp)) call(); else { x.relays.send(x.s.againMsg()); lineLost(x, LINE_MS); }
+    }, wait);
 }
 
 function apply(actions) {
     if (!sess) return;
     actions.forEach(a => {
+        if (!sess) return;
         if (a.send) sess.relays.send(a.send);
         if (a.ask) askCard();
         if (a.call) call();
-        if (a.answer) answer(a.answer);
-        if (a.accept) accept(a.accept);
+        if (a.again && !(sess.pc && sess.pc.connectionState === 'connected' && Date.now() - (sess.calledAt || 0) < 5000)) call();
+        if (a.answer) answer(a.answer, a.n);
+        if (a.accept) accept(a.accept, a.n);
         if (a.end) end(a.end, true);
     });
+    if (sess && sess.ask && sess.s.state !== 'ask') { sess.ask.close(); sess.ask = null; }      // joined with the key or the bar
     renderPill();
 }
 
 async function call() {
+    const x = sess;
+    if (!x) return;
     try {
         status(T('Connecting…'));
-        const pc = await makePc();
+        x.calledAt = Date.now();
+        const pc = await makePc(x);
+        if (!pc) return;
+        const n = x.offerN = (x.offerN || 0) + 1;
         await pc.setLocalDescription(await pc.createOffer());
         const sdp = await gathered(pc);
-        if (sess && sess.pc === pc) sess.relays.send(sess.s.offerMsg(sdp.sdp));
-    } catch (e) { fc.log.warn('voice call', e.message); status(T('Microphone unavailable ({error})', { error: e.name || e.message }), 'bad'); }
+        if (sess === x && x.pc === pc) x.relays.send(x.s.offerMsg(sdp.sdp, n));
+    } catch (e) { lineError(x, 'voice call', e); }
 }
-async function answer(sdp) {
+async function answer(sdp, n) {
+    const x = sess;
+    if (!x) return;
     try {
         status(T('Connecting…'));
-        const pc = await makePc();
+        const pc = await makePc(x);
+        if (!pc) return;
         await pc.setRemoteDescription({ type: 'offer', sdp });
         await pc.setLocalDescription(await pc.createAnswer());
         const local = await gathered(pc);
-        if (sess && sess.pc === pc) sess.relays.send(sess.s.answerMsg(local.sdp));
-    } catch (e) { fc.log.warn('voice answer', e.message); status(T('Microphone unavailable ({error})', { error: e.name || e.message }), 'bad'); }
+        if (sess === x && x.pc === pc) x.relays.send(x.s.answerMsg(local.sdp, n));
+    } catch (e) { lineError(x, 'voice answer', e); }
 }
-async function accept(sdp) {
-    try { if (sess && sess.pc) await sess.pc.setRemoteDescription({ type: 'answer', sdp }); }
+async function accept(sdp, n) {
+    const x = sess;
+    try { if (x && x.pc && (!n || n === x.offerN) && x.pc.signalingState === 'have-local-offer') await x.pc.setRemoteDescription({ type: 'answer', sdp }); }
     catch (e) { fc.log.warn('voice accept', e.message); }
+}
+function lineError(x, what, e) {
+    fc.log.warn(what, e.message);
+    if (sess === x) status(T('Microphone unavailable ({error})', { error: e.name || e.message }), 'bad');
 }
 
 // every 50 ms: the noise gate on your mic, who's speaking, the music ducking under voices
@@ -435,7 +528,7 @@ function audioTick() {
     if (!sess || !sess.pc) return;
     const now = Date.now();
     const lvl = sess.micLevel ? sess.micLevel() : 0;
-    const open = !sess.muted && gate(sess.gateSt, lvl, now, +cfg.gate || 0.08, 350);
+    const open = !sess.muted && !sess.noMic && gate(sess.gateSt, lvl, now, +cfg.gate || 0.08, 350);
     if (sess.mic) sess.mic.getAudioTracks().forEach(tr => { if (tr.enabled !== open) tr.enabled = open; });
     const rl = sess.remoteLevel ? sess.remoteLevel() : 0;
     const talking = rl > 0.06;
@@ -445,9 +538,16 @@ function audioTick() {
     if (pill) { pill.classList.toggle('them', talking); pill.classList.toggle('me', open); }
 }
 
+// you said yes: waiting for them (or straight on, if they already did)
+function join() {
+    if (!sess) return;
+    status(T('Waiting for {name}…', { name: sess.opp }));
+    apply(sess.s.join());
+}
+
 function toggleMute() {
     if (!sess) return;
-    if (sess.s.state === 'ask') { apply(sess.s.join()); return; }      // the key also says "yes"
+    if (sess.s.state === 'ask') { join(); return; }      // the key also says "yes"
     sess.muted = !sess.muted;
     fc.sound.tone(sess.muted ? [[700, 0, .07], [440, .08, .1]] : [[440, 0, .07], [700, .08, .1]], { volume: .7 });
     renderPill();
@@ -455,13 +555,23 @@ function toggleMute() {
 
 // one Ctrl+Shift+M for everyone who needs it (a set's voice, a lobby's voice room): the set wins
 const keyUsers = new Map();              // who -> fn
+let hotOn = false;
 function hotkey(on, who, fn) {
     const w = who || 'set';
     if (on) keyUsers.set(w, fn || toggleMute); else keyUsers.delete(w);
     try {
-        const gs = require('electron').remote.globalShortcut;
-        if (keyUsers.size && !gs.isRegistered(HOTKEY)) gs.register(HOTKEY, () => { const f = keyUsers.get('set') || [...keyUsers.values()].pop(); if (f) f(); });
-        if (!keyUsers.size && gs.isRegistered(HOTKEY)) gs.unregister(HOTKEY);
+        const re = require('electron').remote;
+        // Fightcade minimized or hidden behind the game would run our timers once a second: the gate needs 20
+        const wc = re.getCurrentWebContents();
+        if (wc.setBackgroundThrottling) wc.setBackgroundThrottling(!keyUsers.size);
+        const gs = re.globalShortcut;
+        if (keyUsers.size && !hotOn) {
+            gs.unregister(HOTKEY);                            // one left over from before a reload would do nothing
+            gs.register(HOTKEY, () => { const f = keyUsers.get('set') || [...keyUsers.values()].pop(); if (f) f(); });
+            hotOn = gs.isRegistered(HOTKEY);
+            if (!hotOn) fc.log.warn('mute key', 'another app uses ' + HOTKEY);
+        }
+        if (!keyUsers.size && hotOn) { gs.unregister(HOTKEY); hotOn = false; }
     } catch (e) { fc.log('mute key unavailable:', e.message); }
 }
 
@@ -471,6 +581,9 @@ function begin(opp, channel) {
     if (!crypto || !cfg.enabled || !opp || cfg.blocked.indexOf(lc(opp)) >= 0) return;
     const me = fc.app.me();
     if (!me || lc(me) === lc(opp)) return;
+    if (declined === lc(opp)) return;
+    const lb = fc.modules.get('lobbies');
+    if (lb && lb.inVoiceWith && lb.inVoiceWith(opp)) { fc.log('voice: already in a lobby call with', opp); return; }
     if (sess && lc(sess.opp) === lc(opp) && sess.s.state !== 'ended') return;      // the same set
     const pr = fc.modules.get('presence');
     if (!pr || !pr.check) { announce(me, opp, channel); return; }
@@ -487,7 +600,7 @@ function announce(me, opp, channel) {
     const s = Session(me, opp, { mode: cfg.join, friend: !!(fr && fr.isFriend && fr.isFriend(opp)) });
     const keys = () => [roomKey(me, opp, Date.now()), roomKey(me, opp, Date.now() - 86400000)];
     sess = { s, opp, channel, gateSt: {}, timers: [], muted: !!cfg.startMuted, status: T('Waiting for {name}…', { name: opp }), kind: 'wait' };
-    sess.relays = Relays(roomTopic(me, opp), keys, crypto.randomBytes(32), (m) => apply(s.receive(m)));
+    sess.relays = Relays(roomTopic(me, opp), keys, crypto.randomBytes(32), (m) => { if (sess && sess.s === s) apply(s.receive(m)); }, undefined, { reconnect: true });
     // ephemeral: they only hear what's sent after they're listening -- say hello a few times
     [400, 3000, 7000, 12000, 20000].forEach(ms => sess.timers.push(setTimeout(() => { if (sess && sess.s === s && !s.peer) apply(s.hello()); }, ms)));
     sess.timers.push(setTimeout(() => { if (sess && sess.s === s && !s.peer) end('no voice on their side', false); }, 45000));
@@ -502,18 +615,18 @@ function end(why, fromPeer) {
     if (!sess) return;
     const x = sess;
     if (!fromPeer && x.s.state !== 'ended' && x.s.peer) { try { x.relays.send({ t: 'leave', from: lc(fc.app.me()), sid: x.s.sid }); } catch (e) { /* closing */ } }
+    if (why === 'declined' || why === 'left') declined = lc(x.opp);
     sess = null;
     x.timers.forEach(t => { clearTimeout(t); clearInterval(t); });
-    try { if (x.pc) x.pc.close(); } catch (e) { /* closed */ }
+    const wasUp = !!x.greeted;
+    dropLine(x);
     if (x.mic) x.mic.getTracks().forEach(t => t.stop());
     if (x.micLevel && x.micLevel.stop) x.micLevel.stop();
-    if (x.remoteLevel && x.remoteLevel.stop) x.remoteLevel.stop();
-    if (x.remoteEl) { x.remoteEl.pause(); x.remoteEl.srcObject = null; }
     setTimeout(() => x.relays.close(), 600);                 // let the goodbye go out
     if (x.remoteTalking) fc.sound.duck(false);
     if (x.ask) x.ask.close();
     hotkey(false);
-    if (x.pc) fc.sound.tone([[600, 0, .08], [400, .09, .12]], { volume: .5 });
+    if (wasUp) fc.sound.tone([[600, 0, .08], [400, .09, .12]], { volume: .5 });
     fc.log('voice: ended,', why);
     renderPill();
 }
@@ -527,7 +640,7 @@ function askCard() {
         icon: 'mic', ms: 25000,
         sub: T('Talk during this set? Ctrl+Shift+M also joins.'),
         actions: [
-            { label: T('Join'), fn: () => { if (sess && sess.opp === opp) apply(sess.s.join()); } },
+            { label: T('Join'), fn: () => { if (sess && sess.opp === opp && sess.s.state === 'ask') join(); } },
             { label: T('Not now'), kind: 'sec', fn: () => { if (sess && sess.opp === opp) end('declined', false); } }
         ]
     });
@@ -537,7 +650,7 @@ function askCard() {
 // the pill in the channel bar while a voice session is up
 function pillHtml() {
     if (!sess) return '';
-    const live = sess.s.state === 'connected' || (sess.pc && sess.pc.connectionState === 'connected');
+    const live = !!sess.pc && sess.kind !== 'bad';
     const ask = sess.s.state === 'ask';
     return `<span class="ic">${fc.ui.ic('mic')}</span><span class="tx"><b>${E(sess.opp)}</b><small>${E(ask ? T('wants to talk') : sess.muted && live ? T('You’re muted') : sess.status || '')}</small></span>` +
         (ask ? `<span class="b go" data-v="join">${E(T('Join'))}</span>` : '') +
@@ -547,7 +660,7 @@ function pillHtml() {
 function renderPill() {
     document.querySelectorAll('.channelToolbar .channelActions').forEach(a => {
         let p = a.querySelector('.fcvPill');
-        if (!sess || sess.kind === 'wait') { if (p) p.remove(); return; }
+        if (!sess || sess.s.state === 'announce') { if (p) p.remove(); return; }
         if (!p) {
             p = document.createElement('div');
             p.className = 'fcvPill';
@@ -556,7 +669,7 @@ function renderPill() {
                 e.stopPropagation();
                 const b = e.target.closest('[data-v]');
                 if (!b || !sess) return;
-                if (b.dataset.v === 'join') apply(sess.s.join());
+                if (b.dataset.v === 'join') join();
                 else if (b.dataset.v === 'mute') toggleMute();
                 else if (b.dataset.v === 'leave') end('left', false);
             });
@@ -572,10 +685,9 @@ function renderPill() {
 // Settings: devices, the gate with a live meter, the blocked list
 let testMic = null;
 function devicesHtml(d) {
-    if (!d.enabled) return '';
     const opt = (list, cur) => '<option value="">' + E(T('Windows default')) + '</option>' + list.map(x => `<option value="${E(x.deviceId)}"${x.deviceId === cur ? ' selected' : ''}>${E(x.label || T('Device'))}</option>`).join('');
-    const ins = devices.filter(x => x.kind === 'audioinput' && x.deviceId !== 'default' && x.deviceId !== 'communications');
-    const outs = devices.filter(x => x.kind === 'audiooutput' && x.deviceId !== 'default' && x.deviceId !== 'communications');
+    const ins = devices.filter(x => x.kind === 'audioinput' && x.deviceId && x.deviceId !== 'default' && x.deviceId !== 'communications');
+    const outs = devices.filter(x => x.kind === 'audiooutput' && x.deviceId && x.deviceId !== 'default' && x.deviceId !== 'communications');
     return `<div class="fcvDev"><label><span>${E(T('Microphone'))}</span><select class="fc-select" data-dev="mic">${opt(ins, cfg.mic)}</select></label>` +
         `<label><span>${E(T('Speakers / headset'))}</span><select class="fc-select" data-dev="output">${opt(outs, cfg.output)}</select></label>` +
         `<div class="fcvMeter"><span>${E(T('Mic level'))}</span><i><u></u><b style="left:${Math.round((+cfg.gate || 0.08) * 100 / 0.5)}%"></b></i>` +
@@ -595,9 +707,12 @@ async function toggleTest() {
     try {
         const stream = await getMic();
         const read = meter(stream);
-        testMic = { stream, read, st: {} };
+        testMic = { stream, read, st: {}, gone: 0 };
         loadDevices();                                        // labels appear once the mic is allowed
         testMic.timer = setInterval(() => {
+            // Settings closed: don't leave the mic on
+            if (!document.querySelector('.fcvMeter')) { if (++testMic.gone > 20) toggleTest(); return; }
+            testMic.gone = 0;
             const l = read(), open = gate(testMic.st, l, Date.now(), +cfg.gate || 0.08, 350);
             document.querySelectorAll('.fcvMeter u').forEach(u => { u.style.width = Math.min(100, l * 100 / 0.5) + '%'; u.classList.toggle('open', open); });
         }, 50);
@@ -615,6 +730,24 @@ function onSettingsChange(e) {
     if (!s) return;
     cfg[s.dataset.dev] = s.value;
     store.save();
+    if (testMic && s.dataset.dev === 'mic') { toggleTest(); toggleTest(); }
+    devicesPicked(s.dataset.dev);
+}
+
+// another mic or headset, or the volume: at once, also in the middle of a call (lobbies listen too)
+function devicesPicked(what) {
+    const x = sess;
+    if (x && what === 'mic' && x.mic) useMic(x, () => sess === x, () => [x.pc]).then(ok => { if (ok && x.pc && x.pc.connectionState === 'connected') status(x.noMic ? T('No microphone, listening only') : T('Connected'), 'on'); }).catch(e => fc.log.warn('voice mic', e.message));
+    if (x && x.remoteEl) {
+        if (what === 'output' && x.remoteEl.setSinkId) x.remoteEl.setSinkId(cfg.output || '').catch(() => {});
+        if (what === 'volume') x.remoteEl.volume = +cfg.volume;
+    }
+    fc.emit('voice:devices', { what });
+}
+// plugged in while you were listening only: use it
+function onDeviceChange() {
+    loadDevices();
+    if (sess && sess.noMic) devicesPicked('mic'); else fc.emit('voice:devices', { what: 'plugged' });
 }
 
 function setBlocked(name, on) {
@@ -665,9 +798,19 @@ function start(f) {
     if (!Array.isArray(cfg.blocked)) cfg.blocked = [];
     fc.ui.style('fcvStyle', CSS);
     fc.own(() => { end('unloaded', false); fc.ui.style('fcvStyle', null); if (testMic) toggleTest(); });
-    fc.on('match:accepted', (ev) => begin(ev && ev.opp, ev && ev.channel));
+    if (typeof navigator !== 'undefined' && navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+        navigator.mediaDevices.addEventListener('devicechange', onDeviceChange);
+        fc.own(() => navigator.mediaDevices.removeEventListener('devicechange', onDeviceChange));
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+        const bye = () => end('Fightcade closed', false);
+        window.addEventListener('beforeunload', bye);
+        fc.own(() => window.removeEventListener('beforeunload', bye));
+    }
+    fc.on('match:accepted', (ev) => { declined = ''; begin(ev && ev.opp, ev && ev.channel); });
     fc.on('match:start', (ev) => { if (ev && ev.opp) begin(ev.opp); });
-    fc.on('match:end', () => setTimeout(() => end('the set is over', false), 1500));
+    // (a rematch may start its own session in these 1.5 seconds: that one stays)
+    fc.on('match:end', () => { declined = ''; const x = sess; setTimeout(() => { if (sess === x) end('the set is over', false); }, 1500); });
     fc.watch(renderPill, { selector: '.channelToolbar' });
     if (typeof document !== 'undefined') {
         document.addEventListener('click', onSettingsClick, true);
@@ -683,16 +826,17 @@ function start(f) {
             { key: 'join', type: 'select', label: 'When a set starts', show: (d) => d.enabled,
                 options: [['ask', N_('Ask me each time')], ['friends', N_('Join with friends, ask for others')], ['everyone', N_('Join with everyone')]] },
             { key: 'startMuted', type: 'switch', label: 'Start muted', hint: 'Ctrl+Shift+M unmutes, even inside the emulator', show: (d) => d.enabled },
-            { key: 'volume', type: 'slider', label: 'Opponent volume', min: 0, max: 100, scale: 100, unit: '%', show: (d) => d.enabled,
-                live: () => { if (sess && sess.remoteEl) sess.remoteEl.volume = +cfg.volume; } },
-            { key: 'gate', type: 'slider', label: 'Mic sensitivity', hint: 'Higher = only louder sound opens your mic (keeps stick clicks out)', min: 2, max: 40, scale: 100, unit: '%', show: (d) => d.enabled,
+            { type: 'note', label: 'These also count for calls in private lobbies and DMs:' },
+            { key: 'volume', type: 'slider', label: 'Voice volume', min: 0, max: 100, scale: 100, unit: '%',
+                live: () => devicesPicked('volume') },
+            { key: 'gate', type: 'slider', label: 'Mic sensitivity', hint: 'Higher = only louder sound opens your mic (keeps stick clicks out)', min: 2, max: 40, scale: 100, unit: '%',
                 live: () => fc.settings.refresh('voice') },
             { type: 'html', id: 'voice-devices', html: devicesHtml },
             { type: 'html', id: 'voice-blocked', html: blockedHtml },
             { type: 'note', label: 'Like the match itself, voice goes straight between your PC and your opponent’s. The handshake passes through free public relays, encrypted. Nothing is stored or recorded. Ctrl+Shift+M mutes / unmutes.' }
         ]
     });
-    if (cfg.enabled) loadDevices();
+    loadDevices();
     return api;
 }
 
@@ -715,6 +859,7 @@ const api = {
     _end: (why) => end(why || 'test', false),
     // private lobbies' voice rooms use the same mic, devices, gate and mute key
     rtc: { getMic: () => getMic(), meter: (st) => meter(st), gathered: (pc) => gathered(pc), gate, ICE,
+        ear: (st) => ear(st), useMic: (x, alive, lines) => useMic(x, alive, lines),
         settings: () => cfg || {}, hotkey: (on, who, fn) => hotkey(on, who, fn) },
     _toggleMute: () => toggleMute()
 };

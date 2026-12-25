@@ -898,6 +898,7 @@ const CSS = `
 .fcupBtn:hover { background: var(--fc-head); }
 .fcupGifBtn { position: absolute; top: 50%; z-index: 50; height: 20px; margin-top: -10px; padding: 0 5px; border-radius: var(--fc-r1); cursor: pointer; user-select: none;
     background: var(--fc-muted); color: var(--fc-s2); font: 800 var(--fc-fs-xs)/20px var(--fc-font); letter-spacing: .02em; opacity: .85; }
+.fcupGifBtn::after { content: ''; position: absolute; top: -8px; bottom: -8px; left: -4px; right: -4px; }
 .fcupGifBtn:hover { background: var(--fc-head); opacity: 1; }
 .fcupSearch { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
 .fcupList { height: 380px; overflow-y: auto; }

@@ -1,5 +1,63 @@
 # Changelog
 
+## 4.3.0
+
+> Discover is now a game library, like on a console, and it works with your controller
+
+- **Discover as a game library:** your games stand in a line as big cases on a shiny floor, the one you picked in front.
+  Left and right (or the mouse wheel) move along the line, up and down change the row: your games, popular games, hidden
+  gems, live matches, friends, rivals, events, and every genre and system. The picked game shows who's online, your rank
+  and record, and buttons to open it, find a match or watch.
+- **Search, favorites, genres and systems use it too.** The Line and Grid buttons at the top switch between the cases
+  and the cards. Press a letter to jump to the next game that starts with it.
+- **Controllers and arcade sticks:** move with the stick or d-pad, A opens or joins, B goes back, LB and RB skip ten.
+  Only in Discover, only while Fightcade is in front, and never during a match.
+- **Ready before you see it:** the first time you open Discover, a short loading screen fetches every row and its pictures,
+  so moving along the cases is smooth right away. Lists fetch their next games well ahead of you.
+- **All games and genres always load:** when Fightcade's answer gets lost, Discover asks again by itself. If it still
+  doesn't come you get a Try again button, not an empty page.
+- **Fixed: the win screen of another channel.** If you looked at a different channel while playing, the VS and result
+  screens could show that channel's game and ranks, and an old "You won" line there could even count as your result. A set
+  now sticks to the channel it's played in, on the screens and in your history.
+- **Country filter you can click:** Settings → Challenge filters has a country picker with flags and search instead of
+  typing codes. Block the countries you pick, allow only those, or keep it to your own region.
+- **Longer rows:** Popular games and Hidden gems hold up to 30 games instead of Fightcade's four.
+- **Soft menu sounds and the game's art behind the page** (your own background stays if you have one). Both can be
+  switched off in Settings → Search tab, and Look there brings the cards back. The 3.0 and Classic layouts keep the cards.
+- **Also new if you're coming from 4.1:** everything in 4.2.0, which wasn't released on its own. Voice chat works again (both
+  players need this version), and there are lobby tournaments, polls, saved replays and automatic daily backups.
+
+## 4.2.0
+
+> Voice chat works again, plus lobby tournaments, polls, saved replays and automatic backups
+
+- **Voice chat fixed:** your mic closed right after a call started and never opened again, so nobody heard you, with
+  opponents, in lobbies and in DM calls. Both players need 4.2 for a two-way talk. It also keeps working while
+  Fightcade is minimized or behind the game, and a call that drops comes back by itself.
+- **More for voice:** switch your mic or headset during a call, listen in without a mic, and right-click someone in a
+  call to change their volume. Not now counts for the whole set, and the mic always turns off when you leave.
+- **Lobby tournaments:** the owner or a moderator starts one in a private lobby, members join, and Fightcord draws the
+  bracket: 3 to 16 players, single elimination, seeded by lobby rating or shuffled. Winners move up by themselves
+  when their set in the lobby's game reaches the first-to. Your next match is on the lobby's Home with a Challenge
+  button. Moderators can set or undo a result, give a walkover, or cancel.
+- **Polls:** ask a question with 2 to 6 answers in a lobby or group DM. One vote each, and you can change it.
+- **Saved replays:** save a set from the game hub, a match result or Your stats, with a note if you like. They're all
+  in the game hub under Replays → Saved, for one game or all of them.
+- **Automatic backups:** once a day, never during a match, Fightcord backs up your settings and your match, rank and
+  feed history on your PC and keeps the last 7. Settings → Backup & restore lists them, each with a Restore button.
+  The manual backup now includes your history too. Pictures, sounds and music aren't in either.
+- **Safer match history:** if Fightcade closes while your history is being saved, the file no longer gets damaged. A
+  file that can't be read is set aside instead of overwritten.
+- **Keyboard:** Fightcord's buttons, tabs, left bar and settings can be reached with Tab and used with Enter or Space.
+- **Tidier DMs and lobbies:** one header instead of two, so there's more room for the chat, and only the DM or lobby
+  you're in is marked in the left bar.
+- **Easier to read and click:** small headings use a clearer font, small buttons have bigger click areas, and
+  pop-ups stay clear of the message box.
+- **Fixed:** a very busy lobby could drop its own name, members or keys from the copy on your PC; Active now in DMs
+  missed friends in a match elsewhere; lobby rows got squashed in short windows; chart dots in Your stats were oval;
+  and some text, numbers and dates stayed in English in Spanish and Portuguese.
+- **Less writing to disk:** the game hub's file was saved every 30 seconds even when little had changed.
+
 ## 4.1.1
 
 > Updates keep working after Fightcord's GitHub address changed
